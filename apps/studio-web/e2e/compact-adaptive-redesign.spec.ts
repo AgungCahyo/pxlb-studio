@@ -274,21 +274,21 @@ test.describe('compact adaptive workspace redesign', () => {
     await expect(page.getByTestId('mobile-quick-size-btn')).toBeVisible()
     await page.getByTestId('mobile-tab-tools').click()
     await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
-    await expect(page.getByTestId('brush-size')).toBeVisible()
-    await expect(page.getByTestId('brush-opacity')).toBeVisible()
+    await expect(page.getByTestId('props-brush-size')).toBeVisible()
+    await expect(page.getByTestId('props-brush-opacity')).toBeVisible()
 
     // Fill replaces Brush Size button with Tolerance quick control and hides Brush Size in sheet
     await page.getByTestId('tool-fill').click()
     await expect(page.getByTestId('mobile-quick-size-btn')).toHaveCount(0)
     await expect(page.getByTestId('mobile-quick-context-btn')).toBeVisible()
-    await expect(page.getByTestId('brush-size')).toHaveCount(0)
-    await expect(page.getByTestId('bucket-tolerance')).toBeVisible()
+    await expect(page.getByTestId('props-brush-size')).toHaveCount(0)
+    await expect(page.getByTestId('props-fill-tolerance')).toBeVisible()
 
     // Eyedropper hides both brush size & opacity sliders in sheet and shows Lyr/Cmp quick control
     await page.getByTestId('tool-eyedropper').click()
     await expect(page.getByTestId('mobile-quick-context-btn')).toBeVisible()
-    await expect(page.getByTestId('brush-size')).toHaveCount(0)
-    await expect(page.getByTestId('brush-opacity')).toHaveCount(0)
+    await expect(page.getByTestId('props-brush-size')).toHaveCount(0)
+    await expect(page.getByTestId('props-brush-opacity')).toHaveCount(0)
 
     // Collapse restores open canvas
     await page.getByTestId('mobile-sheet-collapse').click()
@@ -297,7 +297,9 @@ test.describe('compact adaptive workspace redesign', () => {
     // Selection surfaces Selection Options toggle in the toolstrip without overlapping sheets
     await page.getByTestId('tool-selection').click()
     await expect(page.getByTestId('mobile-quick-context-btn')).toBeVisible()
-    await expect(page.getByRole('dialog', { name: 'Selection' })).toBeVisible()
     await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
+    await page.getByTestId('mobile-quick-context-btn').click()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
+    await expect(page.getByTestId('selection-options-panel')).toBeVisible()
   })
 })

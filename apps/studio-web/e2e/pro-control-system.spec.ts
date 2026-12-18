@@ -19,7 +19,15 @@ test.describe('Advanced Professional Control System Workflows', () => {
 
     await maybeCapture(page, 'after_desktop_workspace.png')
 
-    // Toggle Properties Panel via F4 and rail button
+    // PropertiesPanel is open by default on 2D desktop & toggles cleanly via F4 / rail button
+    await expect(page.getByTestId('properties-panel')).toBeVisible()
+    // Verify zero duplicate brush size / opacity numeric inputs exist across the workspace
+    await expect(page.getByTestId('props-brush-size-num')).toHaveCount(1)
+    await expect(page.getByTestId('props-brush-opacity-num')).toHaveCount(1)
+    await expect(page.getByTestId('brush-size-value')).toHaveCount(0)
+    await expect(page.getByTestId('brush-opacity-value')).toHaveCount(0)
+
+    await page.keyboard.press('F4')
     await expect(page.getByTestId('properties-panel')).toHaveCount(0)
     await page.keyboard.press('F4')
     await expect(page.getByTestId('properties-panel')).toBeVisible()
@@ -43,7 +51,8 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await page.getByTestId('properties-dock-side').selectOption('right')
     await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-right/)
 
-    // Context reactivity: switch between Brush, Shape, and Selection and inspect sections
+    // Context reactivity: switch between Brush, Shape, and Selection on Context tab
+    await expect(page.getByTestId('props-tab-context')).toHaveAttribute('aria-selected', 'true')
     await page.getByTestId('tool-rect').click()
     await expect(page.getByTestId('props-shape-mode')).toBeVisible()
     await page.getByTestId('props-shape-mode').selectOption('polygon-filled')
@@ -51,7 +60,8 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await page.getByTestId('tool-brush').click()
     await expect(page.getByTestId('props-brush-size-num')).toBeVisible()
 
-    // Edit Active Layer properties from Properties Panel
+    // Edit Active Layer properties from the dedicated Layer tab
+    await page.getByTestId('props-tab-layer').click()
     await page.getByTestId('props-layer-name').fill('Foreground Ink')
     await page.getByTestId('props-layer-name').press('Enter')
     await expect(page.getByTestId('props-layer-name')).toHaveValue('Foreground Ink')
@@ -66,17 +76,19 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await page.getByTestId('props-layer-alpha-lock').click()
     await expect(page.getByTestId('props-layer-alpha-lock')).toHaveClass(/active/)
 
-    // Edit Document/Timeline properties
+    // Edit Document/Timeline properties from the dedicated Frame tab
+    await page.getByTestId('props-tab-frame').click()
     await page.getByTestId('props-frame-duration').fill('150')
     await page.getByTestId('props-frame-duration').press('Enter')
     await page.getByTestId('props-onion-toggle').click()
     await expect(page.getByTestId('props-onion-opacity-num')).toBeVisible()
 
-    // Expand Text section and sync fontSize across PropertiesPanel and Text Tool
-    await page.getByTestId('props-toggle-text').click()
+    // Press 't' -> Text editing replaces Context tab cleanly with zero separate floating Text dialog
+    await page.keyboard.press('t')
     await expect(page.getByTestId('props-section-text')).toBeVisible()
-    await page.getByTestId('props-text-size-num').fill('16')
-    await page.getByTestId('props-text-size-num').press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Text', exact: true })).toHaveCount(0)
+    await page.getByTestId('text-font-size-num').fill('16')
+    await page.getByTestId('text-font-size-num').press('Enter')
 
     await maybeCapture(page, 'after_desktop_properties_panel.png')
 
@@ -86,37 +98,41 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await page.getByTestId('properties-collapse-btn').click()
     await expect(page.getByTestId('properties-panel')).not.toHaveClass(/is-collapsed/)
 
-    // Open Text tool via shortcut 't' and confirm synced size
+    // Escape exits Text mode cleanly and returns Context tab to Brush tool
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('props-section-text')).toHaveCount(0)
+    await expect(page.getByTestId('props-section-tool')).toBeVisible()
+
+    // Re-open Text mode via 't' and confirm font size persisted
     await page.keyboard.press('t')
     await expect(page.getByTestId('text-font-size-num')).toHaveValue('16')
     await page.keyboard.press('Escape')
   })
 
-  test('supports expandable context options, per-tool reset, and full preset lifecycle (save/duplicate/rename/delete/persist)', async ({
+  test('supports unified Tool Inspector options, per-tool reset, and full preset lifecycle (save/duplicate/rename/delete/persist)', async ({
     page,
   }) => {
     test.setTimeout(90_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await openEditor(page)
 
-    // Switch to Fill tool, customize tolerance in expandable rail popover
+    // Switch to Fill tool, customize tolerance in unified PropertiesPanel
     await page.getByTestId('tool-fill').click()
-    await page.getByTestId('rail-more-options-btn').click()
-    await expect(page.getByTestId('rail-more-options-popover')).toBeVisible()
-    await page.getByTestId('more-opt-bucket-tolerance').fill('28')
+    await expect(page.getByTestId('props-fill-tolerance-num')).toBeVisible()
+    await page.getByTestId('props-fill-tolerance-num').fill('28')
+    await page.getByTestId('props-fill-tolerance-num').press('Enter')
 
-    // Reset Fill tool from context rail without disturbing other tools
-    await page.getByTestId('rail-reset-tool-btn').click()
-    await page.getByTestId('rail-more-options-btn').click()
-    await expect(page.getByTestId('more-opt-bucket-tolerance')).toHaveValue('0')
-    await page.keyboard.press('Escape')
+    // Reset Fill tool from PropertiesPanel header / Context rail without disturbing other tools
+    await page.getByTestId('props-reset-tool-btn').click()
+    await expect(page.getByTestId('props-fill-tolerance-num')).toHaveValue('0')
 
     // Switch back to Brush, customize options, open Presets modal and create a custom preset
     await page.getByTestId('tool-brush').click()
-    await page.getByTestId('rail-more-options-btn').click()
-    await page.getByTestId('more-opt-size').fill('5')
-    await page.getByTestId('more-opt-opacity').fill('80')
-    await page.getByTestId('rail-open-presets-btn').click()
+    await page.getByTestId('props-brush-size-num').fill('5')
+    await page.getByTestId('props-brush-size-num').press('Enter')
+    await page.getByTestId('props-brush-opacity-num').fill('80')
+    await page.getByTestId('props-brush-opacity-num').press('Enter')
+    await page.getByTestId('props-open-presets-btn').click()
     await expect(page.getByTestId('presets-brushes-dialog')).toBeVisible()
 
     // Save custom preset for Brush
@@ -150,14 +166,12 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await expect(page.getByTestId('preset-row-builtin-aa-soft-ink')).toBeVisible()
 
     // Close modal and verify quick preset dropdown contains custom preset & persists across reload
-    await page.getByRole('button', { name: /Close/i }).first().click()
+    await page.getByTestId('presets-brushes-dialog').getByRole('button', { name: /Close/i }).click()
     await page.reload()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
 
     await page.getByTestId('tool-brush').click()
-    await page.getByTestId('rail-more-options-btn').click()
-    await expect(page.getByTestId('rail-quick-preset-select')).toContainText('Studio Crisp 5px')
-    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('props-tool-preset-select')).toContainText('Studio Crisp 5px')
   })
 
   test('supports Workspace Layout presets, custom layout CRUD, Shortcut profiles, and conflict resolution', async ({
@@ -167,7 +181,7 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await openEditor(page)
 
-    // Panel Manager quick layout switch -> Inspector Docked opens Properties Panel on right
+    // Panel Manager quick layout switch -> Inspector Docked keeps Properties Panel on right
     await page.getByTestId('workspace-panels-btn').click()
     await expect(page.getByTestId('workspace-panel-manager')).toBeVisible()
     await page.getByTestId('panel-manager-layout-select').selectOption('layout-inspector-docked')
@@ -233,34 +247,35 @@ test.describe('Advanced Professional Control System Workflows', () => {
     await expect(page.getByTestId('panel-manager-layout-select')).toContainText('Pro Left Studio')
   })
 
-  test('opens mobile Properties sheet cleanly at 390x844 with >=44px controls and zero overflow', async ({
+  test('opens unified mobile Tools bottom sheet cleanly at 390x844 with >=44px controls and zero overflow', async ({
     page,
   }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width: 390, height: 844 })
     await openEditor(page)
 
+    await expect(page.getByTestId('properties-panel')).toHaveCount(0)
     await page.getByTestId('mobile-tab-tools').click()
-    await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
-    await page.getByTestId('popover-open-properties').click()
+    const sheet = page.getByTestId('mobile-bottom-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(page.getByTestId('mobile-sheet-tools')).toBeVisible()
+    await expect(page.getByTestId('props-brush-size-num')).toBeVisible()
+    await expect(page.getByTestId('props-brush-opacity-num')).toBeVisible()
 
-    await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
-    const propsSheet = page.getByTestId('properties-panel')
-    await expect(propsSheet).toBeVisible()
-    await expect(propsSheet).toHaveClass(/properties-mobile-sheet/)
-
-    // Verify zero horizontal overflow and touch target height >= 44px inside mobile Properties sheet
+    // Verify zero horizontal overflow and touch target height >= 44px inside mobile Tools sheet
     const layoutMetrics = await page.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1
-      const closeBtn = document.querySelector('[data-testid="properties-close-btn"]')
-      const rect = closeBtn?.getBoundingClientRect()
+      const collapseBtn = document.querySelector('[data-testid="mobile-sheet-collapse"]')
+      const sizeChip = document.querySelector('[data-testid="props-size-chip-4"]')
       return {
         overflow,
-        closeHeight: rect?.height ?? 0,
+        collapseHeight: collapseBtn?.getBoundingClientRect().height ?? 0,
+        sizeChipHeight: sizeChip?.getBoundingClientRect().height ?? 0,
       }
     })
     expect(layoutMetrics.overflow).toBe(false)
-    expect(layoutMetrics.closeHeight).toBeGreaterThanOrEqual(44)
+    expect(layoutMetrics.collapseHeight).toBeGreaterThanOrEqual(44)
+    expect(layoutMetrics.sizeChipHeight).toBeGreaterThanOrEqual(44)
 
     await maybeCapture(page, 'after_mobile_workspace.png')
   })

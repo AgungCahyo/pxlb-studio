@@ -480,68 +480,6 @@
   font-size: 11px;
 }
 
-.workspace.workspace-mobile .mobile-quick-size-popover {
-  position: fixed;
-  top: calc(var(--mobile-top-inset, 108px) + 4px + env(safe-area-inset-top, 0px));
-  left: calc(8px + env(safe-area-inset-left, 0px));
-  right: calc(8px + env(safe-area-inset-right, 0px));
-  max-width: 340px;
-  margin-left: auto;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: calc(var(--z-popover) + 2);
-}
-
-.workspace.workspace-mobile .mobile-quick-size-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.workspace.workspace-mobile .mobile-quick-size-slider-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.workspace.workspace-mobile .mobile-quick-size-slider-row input[type='range'] {
-  flex: 1;
-  min-height: 36px;
-  accent-color: var(--accent);
-}
-
-.workspace.workspace-mobile .mobile-quick-size-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.workspace.workspace-mobile .mobile-quick-size-chips .mini-button {
-  min-width: 44px;
-  min-height: 40px;
-  padding: 0 8px;
-  font-size: 11px;
-}
-
-.workspace.workspace-mobile .mobile-quick-opacity-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.workspace.workspace-mobile .mobile-quick-opacity-row input[type='range'] {
-  min-height: 36px;
-  accent-color: var(--accent);
-}
-
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-topbar {
   min-height: 44px;
 }
@@ -587,8 +525,7 @@
   align-items: center;
 }
 
-.workspace.workspace-mobile.workspace-mobile-landscape .mobile-tools-overflow-menu,
-.workspace.workspace-mobile.workspace-mobile-landscape .mobile-quick-size-popover {
+.workspace.workspace-mobile.workspace-mobile-landscape .mobile-tools-overflow-menu {
   top: calc(var(--mobile-top-inset, 50px) + 2px + env(safe-area-inset-top, 0px));
   left: calc(60px + env(safe-area-inset-left, 0px));
   right: auto;
@@ -815,88 +752,55 @@
   gap: 10px;
 }
 
-.workspace.workspace-mobile .mobile-sheet-sliders {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.workspace.workspace-mobile .sheet-range-row {
-  display: grid;
-  grid-template-columns: minmax(76px, auto) 1fr auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.workspace.workspace-mobile .sheet-range-row input[type='range'] {
-  width: 100%;
-  min-height: 44px;
-  accent-color: var(--accent);
-  touch-action: none;
-}
-
-.workspace.workspace-mobile .sheet-range-value {
-  min-width: 38px;
-  text-align: right;
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.workspace.workspace-mobile .sheet-range-num {
-  width: 52px;
-  min-width: 46px;
-  min-height: 36px;
-  padding: 2px 5px;
-  font-size: 11px;
-  text-align: right;
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.workspace.workspace-mobile .context-sheet-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.workspace.workspace-mobile .context-sheet-controls .context-group {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  padding-bottom: 8px;
-}
-
-.workspace.workspace-mobile .context-sheet-controls .context-btn {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-}
-
-.workspace.workspace-mobile .context-sheet-controls .context-pill-btn {
-  width: auto;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  padding: 0 10px;
-  font-size: 11px;
-}
-
-.workspace.workspace-mobile .context-sheet-controls .context-layer-select {
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .properties-toggle-grid .mini-button,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .properties-size-chips .mini-button,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .sel-opt-btn,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .segmented-option,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .properties-select,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .properties-text-input,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .numeric-input,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .select-row select,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .select-row input:not([type='range']):not([type='checkbox']),
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .settings-inline-actions button,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .full-width-btn,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .sel-opt-slider,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .sel-opt-hint,
+.workspace.workspace-mobile .mobile-sheet-canvas-actions .mini-button {
   min-height: 44px;
   font-size: 12px;
 }
 
-.workspace.workspace-mobile .context-sheet-controls .context-range-wrap {
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .sel-opt-btn,
+.workspace.workspace-mobile .mobile-sheet-tools-wrap .properties-size-chips .mini-button {
+  min-width: 44px;
+}
+
+.workspace.workspace-mobile .mobile-sheet-tools-wrap input[type='range'] {
+  min-height: 36px;
+  touch-action: none;
+}
+
+.workspace.workspace-mobile .mobile-sheet-canvas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.workspace.workspace-mobile .mobile-sheet-canvas-actions .mini-button {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 44px;
+  padding: 0 10px;
+}
+
+.workspace.workspace-mobile .mobile-sheet-canvas-actions .mini-button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
 }
 
 .workspace.workspace-mobile .mobile-sheet-color-summary {
@@ -1173,24 +1077,6 @@
     calc(58px + env(safe-area-inset-left, 0px));
 }
 
-.studio.studio-mobile .tool-panel.sheet[data-floating-id='selection-options'] {
-  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
-  max-height: min(36dvh, 290px);
-  border-radius: 12px 12px 6px 6px;
-}
-
-.studio .tool-panel.sheet[data-floating-id='selection-options'] button.sel-opt-btn {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 4px 7px;
-  font-size: 10.5px;
-}
-
-.studio .tool-panel.sheet[data-floating-id='selection-options'] .sel-opt-slider,
-.studio .tool-panel.sheet[data-floating-id='selection-options'] .sel-opt-hint {
-  min-height: 44px;
-}
-
 .workspace.workspace-mobile .selection-move-handle {
   min-width: 44px;
   min-height: 44px;
@@ -1222,50 +1108,6 @@
   right: calc(10px + env(safe-area-inset-right, 0px));
   top: calc(var(--mobile-top-inset, 94px) + 12px + env(safe-area-inset-top, 0px));
   transform: none;
-}
-
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet {
-  position: fixed;
-  top: auto;
-  left: calc(6px + env(safe-area-inset-left, 0px));
-  right: calc(6px + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--mobile-bottom-inset, 60px) + 6px + env(safe-area-inset-bottom, 0px));
-  width: auto;
-  max-height: min(46dvh, 360px);
-  border-radius: 10px 10px 4px 4px;
-  z-index: calc(var(--z-popover) + 1);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 55%);
-}
-
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .dock-head {
-  min-height: 44px;
-  padding: 4px 10px;
-}
-
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .dock-head .mini-button {
-  min-width: 44px;
-  min-height: 44px;
-  width: 44px;
-  height: 44px;
-}
-
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-panel-body {
-  padding: 10px;
-  gap: 8px;
-}
-
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-select,
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-text-input,
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-toggle-grid .mini-button,
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .segmented-option,
-.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .numeric-input {
-  min-height: 44px;
-  font-size: 12px;
-}
-
-.workspace.workspace-mobile.workspace-mobile-landscape .properties-panel.properties-mobile-sheet {
-  left: calc(66px + env(safe-area-inset-left, 0px));
-  max-height: min(56dvh, 260px);
 }
 
 .studio.no-ui.studio-mobile .mobile-top-region,

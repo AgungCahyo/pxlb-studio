@@ -92,6 +92,7 @@ export interface PropertySliderRowProps {
   readonly defaultValue?: number | undefined
   readonly integer?: boolean | undefined
   readonly showNumericInput?: boolean | undefined
+  readonly commitOnValidChange?: boolean | undefined
   readonly ariaLabel?: string | undefined
   readonly testId?: string | undefined
   readonly numericTestId?: string | undefined
@@ -114,6 +115,7 @@ export function PropertySliderRow({
   defaultValue,
   integer,
   showNumericInput = true,
+  commitOnValidChange = false,
   ariaLabel,
   testId,
   numericTestId,
@@ -173,6 +175,7 @@ export function PropertySliderRow({
             disabled={disabled}
             {...(resolvedUnit !== undefined ? { unit: resolvedUnit } : {})}
             {...(defaultValue !== undefined ? { defaultValue } : {})}
+            {...(commitOnValidChange ? { commitOnValidChange: true } : {})}
             aria-label={ariaLabel ?? label}
             className="property-slider-numeric tabular"
             {...(numericTestId !== undefined

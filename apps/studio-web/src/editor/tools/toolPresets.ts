@@ -7,8 +7,8 @@ import type {
   ShadingMode,
   ShapeMode,
   ToolId,
+  WandOptions,
 } from '../model'
-import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { LiquifyMode } from '../pixquareTools'
 import {
   TOOL_PARAM_BOUNDS,

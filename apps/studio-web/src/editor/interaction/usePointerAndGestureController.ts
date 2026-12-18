@@ -87,8 +87,7 @@ import {
   type PerspectiveCorners,
 } from '../pixquareTools'
 import type { WorkspacePreferences } from '../components/SettingsModal'
-import type { WandOptions } from '../components/SelectionOptionsBar'
-import type { SymmetryGroup } from '../model'
+import type { SymmetryGroup, WandOptions } from '../model'
 import type { TileToolMode } from '../components/TilesetPanel'
 import { toolSupportsAltEyedropper, type EyedropperSamplingMode } from '../tools/toolSystem'
 import type {

@@ -29,22 +29,22 @@ async function dragHeader(page: Page, title: string, dx: number, dy: number): Pr
 
 test('several additional tools stay open, keep their state, and stack like windows', async ({ page }) => {
   await openEditor(page)
-  await openTool(page, 'Text Tool')
-  await page.getByPlaceholder('Enter pixel text...').fill('HELLO')
+  await openTool(page, 'Color Adjust')
+  await page.getByLabel('Tone Range').selectOption('highlights')
   await openTool(page, 'Outline FX')
   await openTool(page, 'Levels')
-  await expect(toolDialog(page, 'Text')).toBeVisible()
+  await expect(toolDialog(page, 'Adjustment')).toBeVisible()
   await expect(toolDialog(page, 'Outline')).toBeVisible()
   await expect(toolDialog(page, 'Levels')).toBeVisible()
-  await expect(page.getByPlaceholder('Enter pixel text...')).toHaveValue('HELLO')
+  await expect(page.getByLabel('Tone Range')).toHaveValue('highlights')
   await expect.poll(async () => (await zIndexOf(page, 'Levels')) - (await zIndexOf(page, 'Outline'))).toBeGreaterThan(0)
-  await expect.poll(async () => (await zIndexOf(page, 'Outline')) - (await zIndexOf(page, 'Text'))).toBeGreaterThan(0)
+  await expect.poll(async () => (await zIndexOf(page, 'Outline')) - (await zIndexOf(page, 'Adjustment'))).toBeGreaterThan(0)
 
   await dragHeader(page, 'Outline', 80, 40)
   await expect.poll(async () => (await zIndexOf(page, 'Outline')) - (await zIndexOf(page, 'Levels'))).toBeGreaterThan(0)
 
-  await toolDialog(page, 'Text').click({ position: { x: 24, y: 36 } })
-  await expect.poll(async () => (await zIndexOf(page, 'Text')) - (await zIndexOf(page, 'Outline'))).toBeGreaterThan(0)
+  await toolDialog(page, 'Adjustment').click({ position: { x: 24, y: 36 } })
+  await expect.poll(async () => (await zIndexOf(page, 'Adjustment')) - (await zIndexOf(page, 'Outline'))).toBeGreaterThan(0)
   const outline = await toolDialog(page, 'Outline').boundingBox()
   const viewport = page.viewportSize()
   expect(outline).not.toBeNull()
@@ -133,11 +133,11 @@ test('stacked panels stay usable on tablet and mobile', async ({ page }) => {
     { width: 390, height: 844 },
   ] as const) {
     await page.setViewportSize(size)
-    await openTool(page, 'Text Tool')
+    await openTool(page, 'Color Adjust')
     await openTool(page, 'Levels')
-    const text = toolDialog(page, 'Text')
+    const adjust = toolDialog(page, 'Adjustment')
     const levels = toolDialog(page, 'Levels')
-    await expect(text).toBeVisible()
+    await expect(adjust).toBeVisible()
     await expect(levels).toBeVisible()
     const front = await levels.boundingBox()
     expect(front).not.toBeNull()
@@ -147,9 +147,9 @@ test('stacked panels stay usable on tablet and mobile', async ({ page }) => {
     expect(front!.y + front!.height).toBeLessThanOrEqual(size.height + 1)
     if (size.width <= 620) {
       await expect(levels).toHaveClass(/sheet/)
-      await expect.poll(async () => (await zIndexOf(page, 'Levels')) - (await zIndexOf(page, 'Text'))).toBeGreaterThan(0)
+      await expect.poll(async () => (await zIndexOf(page, 'Levels')) - (await zIndexOf(page, 'Adjustment'))).toBeGreaterThan(0)
     }
     await page.getByRole('button', { name: 'Close Levels' }).click()
-    await page.getByRole('button', { name: 'Close Text' }).click()
+    await page.getByRole('button', { name: 'Close Adjustment' }).click()
   }
 })

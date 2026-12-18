@@ -138,8 +138,8 @@
 .studio[data-workspace-mode='tablet'].left-handed .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-expanded-width) .bottom-dock {
   --gesture-width: 90px;
   --palette-width: 162px;
-  left: 6px;
-  right: 6px;
+  left: calc(6px + var(--props-left-offset, 0px));
+  right: calc(6px + var(--props-right-offset, 0px));
   bottom: 6px;
   grid-template-columns: var(--dock-columns, minmax(0, 90px) minmax(0, 162px) minmax(0, 1fr));
 }
@@ -239,8 +239,8 @@
   }
 
   .studio[data-workspace-mode='tablet'] .viewport {
-    padding: 58px calc(58px + var(--layers-right-offset)) calc(var(--dock-effective-height, 250px) + 12px)
-      calc(58px + var(--layers-left-offset));
+    padding: 58px calc(58px + var(--layers-right-offset) + var(--props-right-offset, 0px)) calc(var(--dock-effective-height, 250px) + 12px)
+      calc(58px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   }
 
   .studio[data-workspace-mode='tablet'] .settings-cluster .icon-button,

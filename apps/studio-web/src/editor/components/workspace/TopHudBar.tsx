@@ -79,6 +79,7 @@ export interface TopHudBarProps {
   readonly onChangeDraft: Dispatch<SetStateAction<NewDocumentDraft>>
   readonly onCreateDocument: () => void
   readonly onOpenAdditionalTool: (tab: AdditionalToolTab) => void
+  readonly onOpenTextTool: () => void
   readonly onOpenResizeDialog: () => void
   readonly onOpenGuidesDialog: () => void
   readonly onOpenPresetsDialog: () => void
@@ -145,6 +146,7 @@ export function TopHudBar({
   onChangeDraft,
   onCreateDocument,
   onOpenAdditionalTool,
+  onOpenTextTool,
   onOpenResizeDialog,
   onOpenGuidesDialog,
   onOpenPresetsDialog,
@@ -719,7 +721,7 @@ export function TopHudBar({
                   <Icon name="outline" />
                   <span>{t('hud.more.outlineFx')}</span>
                 </button>
-                <button type="button" onClick={() => onOpenAdditionalTool('text')}>
+                <button type="button" onClick={onOpenTextTool}>
                   <Icon name="text" />
                   <span>{t('hud.more.textTool')}</span>
                 </button>

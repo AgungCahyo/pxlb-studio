@@ -2038,28 +2038,6 @@ export function TimelinePanel({
                         </button>
                       ) : null}
 
-                      {supportsAutoLink && !layerOnly ? (
-                        <button
-                          type="button"
-                          className={`layer-autolink-btn ${layer.linkOnDuplicate ? 'active' : ''}`}
-                          data-testid={`layer-autolink-${visualIndex}`}
-                          aria-label={t('timeline.extra.linkDupAria', { name: layer.name })}
-                          aria-pressed={Boolean(layer.linkOnDuplicate)}
-                          title={t('timeline.extra.linkDupAria', { name: layer.name })}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            onToggleLayerLinkOnDuplicate(layerId)
-                          }}
-                        >
-                          {layer.linkOnDuplicate ? (
-                            <span className="autolink-connected" aria-hidden="true" />
-                          ) : (
-                            <span className="autolink-dots" aria-hidden="true" />
-                          )}
-                        </button>
-                      ) : null}
-
                       {layerOnly ? (
                         <LayerThumbnail
                           documentModel={documentModel}
@@ -2137,6 +2115,28 @@ export function TimelinePanel({
                           </span>
                         ) : null}
                       </div>
+
+                      {supportsAutoLink && !layerOnly ? (
+                        <button
+                          type="button"
+                          className={`layer-autolink-btn ${layer.linkOnDuplicate ? 'active' : ''}`}
+                          data-testid={`layer-autolink-${visualIndex}`}
+                          aria-label={t('timeline.extra.linkDupAria', { name: layer.name })}
+                          aria-pressed={Boolean(layer.linkOnDuplicate)}
+                          title={t('timeline.extra.linkDupAria', { name: layer.name })}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onToggleLayerLinkOnDuplicate(layerId)
+                          }}
+                        >
+                          {layer.linkOnDuplicate ? (
+                            <span className="autolink-connected" aria-hidden="true" />
+                          ) : (
+                            <span className="autolink-dots" aria-hidden="true" />
+                          )}
+                        </button>
+                      ) : null}
 
                       <div className="layer-order">
                         <button

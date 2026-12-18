@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openEditor, parkToolDialog, surfaceTransform, zoomPercent } from './helpers'
+import { openEditor, surfaceTransform, zoomPercent } from './helpers'
 
 async function openText(page: Page): Promise<void> {
   await page.getByTestId('additional-tools').click()
@@ -10,7 +10,6 @@ async function openText(page: Page): Promise<void> {
 test('text can be moved and resized on the canvas and undone', async ({ page }) => {
   await openEditor(page)
   await openText(page)
-  await parkToolDialog(page, 'Text')
   const xField = page.getByLabel('Text position X')
   const startX = Number(await xField.inputValue())
   const selection = page.getByTestId('text-selection')
@@ -83,7 +82,7 @@ test('text can be moved and resized on the canvas and undone', async ({ page }) 
     })
   const beforeInk = await countInk()
   await page.getByRole('button', { name: 'Stamp Text onto Active Cel' }).click()
-  await expect(page.getByTestId('tool-panel')).toHaveCount(0)
+  await expect(page.getByTestId('props-section-text')).toHaveCount(0)
   expect(await countInk()).toBeGreaterThan(beforeInk)
   await page.keyboard.press('Control+Z')
   expect(await countInk()).toBe(beforeInk)
@@ -95,7 +94,6 @@ test.describe('touch', () => {
   test('a touch drag moves the text selection', async ({ page }) => {
     await openEditor(page)
     await openText(page)
-    await parkToolDialog(page, 'Text')
     const xField = page.getByLabel('Text position X')
     const startX = Number(await xField.inputValue())
     const selection = page.getByTestId('text-selection')

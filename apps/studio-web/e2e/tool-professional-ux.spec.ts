@@ -165,30 +165,31 @@ test.describe('Professional Tool UX, Controls & Persistence', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await openEditor(page)
 
-    // Cycle Brush Shading Mode & test RailRangeControl numeric entry + Reset
+    // Set Brush Shading Mode via PropertiesPanel & test numeric entry + Reset
     await page.getByTestId('tool-brush').click()
-    await page.getByTestId('brush-shading-mode').click()
-    await expect(page.getByTestId('brush-shading-mode')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('props-shading-lighten').click()
+    await expect(page.getByTestId('props-shading-lighten')).toHaveAttribute('aria-pressed', 'true')
 
-    await page.getByTestId('brush-stabilizer-toggle').click()
-    await expect(page.getByTestId('brush-stabilizer-popover')).toBeVisible()
-    await page.getByTestId('brush-stabilizer-num').fill('42')
-    await expect(page.getByTestId('brush-stabilizer-value')).toHaveText('42%')
+    await page.getByTestId('props-stabilizer-num').fill('40')
+    await page.getByTestId('props-stabilizer-num').press('Enter')
+    await expect(page.getByTestId('props-stabilizer')).toHaveValue('40')
     await maybeCaptureWorkflow(page, 'workflow_brush_stabilizer.png')
-    await page.getByTestId('brush-stabilizer-reset').click()
-    await expect(page.getByTestId('brush-stabilizer-value')).toHaveText('0%')
+    await page.getByTestId('props-reset-tool-btn').click()
+    await expect(page.getByTestId('props-stabilizer')).toHaveValue('0')
 
-    // Left slider rail bookmark direct numeric entry
-    await page.getByTestId('brush-size-value').click()
-    await page.getByTestId('bookmark-num-size').fill('7')
-    await expect(page.getByTestId('brush-size-value')).toHaveText('7px')
-    await page.getByTestId('bookmark-reset-size').click()
-    await expect(page.getByTestId('brush-size-value')).toHaveText('1px')
+    // Unified PropertiesPanel direct brush size entry
+    await page.getByTestId('props-brush-size-num').fill('7')
+    await page.getByTestId('props-brush-size-num').press('Enter')
+    await expect(page.getByTestId('props-brush-size')).toHaveValue('7')
+    await page.getByTestId('props-brush-size-num').fill('1')
+    await page.getByTestId('props-brush-size-num').press('Enter')
+    await expect(page.getByTestId('props-brush-size')).toHaveValue('1')
+    await page.getByTestId('props-shading-lighten').click()
+    await expect(page.getByTestId('props-shading-lighten')).toHaveAttribute('aria-pressed', 'true')
 
     await page.getByTestId('tool-eraser').click()
-    await expect(page.getByTestId('eraser-stabilizer-toggle')).toBeVisible()
-    await page.getByTestId('eraser-stabilizer-toggle').click()
-    await expect(page.getByTestId('eraser-stabilizer')).toBeVisible()
+    await expect(page.getByTestId('props-stabilizer-num')).toBeVisible()
+    await expect(page.getByTestId('props-stabilizer')).toBeVisible()
 
     // Press T to open Text Tool & adjust Align + numeric font/spacing controls
     await page.keyboard.press('t')
@@ -224,7 +225,7 @@ test.describe('Professional Tool UX, Controls & Persistence', () => {
     await page.reload()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await page.getByTestId('tool-brush').click()
-    await expect(page.getByTestId('brush-shading-mode')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('props-shading-lighten')).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('t')
     await expect(page.getByTestId('text-align-center')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('text-line-spacing-num')).toHaveValue('5')

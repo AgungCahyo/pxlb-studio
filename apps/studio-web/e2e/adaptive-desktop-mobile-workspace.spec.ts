@@ -97,12 +97,13 @@ test.describe('adaptive desktop and mobile workspace', () => {
       await page.touchscreen.tap(drawPt.x, drawPt.y)
       await expectPixel(page, 6, 6, RED)
 
-      // Quick brush size popover
+      // Quick brush size opens unified Tools bottom sheet (no duplicate quick-size popover)
       await page.getByTestId('mobile-quick-size-btn').tap()
-      await expect(page.getByTestId('mobile-quick-size-popover')).toBeVisible()
-      await page.getByTestId('mobile-quick-size-popover').getByRole('button', { name: '4px' }).tap()
+      await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
+      await page.getByTestId('props-size-chip-4').tap()
       await expect(page.getByTestId('mobile-quick-size-btn')).toContainText('4px')
-      await page.keyboard.press('Escape')
+      await page.getByTestId('mobile-sheet-collapse').tap()
+      await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
 
       // Secondary overflow tools & contextual tabs must NOT paint onto untouched pixel (2,2)
       await page.getByTestId('mobile-tools-overflow').tap()

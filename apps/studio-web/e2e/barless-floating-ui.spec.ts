@@ -52,7 +52,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
           quickEyedropper: readBoxChrome('.quick-eyedropper'),
           zoomBtn: readBoxChrome('[data-testid="status-zoom-btn"]'),
           sizeBtn: readBoxChrome('[data-testid="status-size"]'),
-          selectionPanel: readBoxChrome('[data-testid="selection-options-panel"]'),
+          propertiesPanel: readBoxChrome('[data-testid="properties-panel"]'),
           selBtn: readBoxChrome('[data-testid="selection-options-panel"] .sel-opt-btn:not(.active)'),
           selActive: readBoxChrome('[data-testid="selection-options-panel"] .sel-opt-btn.active'),
           layersPanel: readBoxChrome('[data-testid="layers-panel"]'),
@@ -84,7 +84,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
       expect(style!.boxShadow, `${name} boxShadow`).toBe('none')
     }
 
-    // 2. Individual floating buttons and floating tool panels retain visible surface, border, and non-color active indicator
+    // 2. Individual floating buttons and unified inspector panel retain visible surface, border, and non-color active indicator
     for (const [name, style] of Object.entries(barMetrics.controls)) {
       expect(style, `${name} should exist`).not.toBeNull()
       expect(style!.backgroundColor, `${name} should have visible fill`).not.toBe('rgba(0, 0, 0, 0)')
@@ -94,7 +94,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
     expect(barMetrics.controls.selActive!.boxShadow).not.toBe(barMetrics.controls.selBtn!.boxShadow)
     expect(Number(barMetrics.disabledUndoOpacity)).toBeLessThan(0.6)
 
-    // 3. No overlapping major workspace chrome regions
+    // 3. No overlapping major workspace chrome regions (Selection lives inside unified PropertiesPanel docked right)
     const { rects } = barMetrics
     expect(rects.settings!.right).toBeLessThanOrEqual(rects.docTitle!.left)
     expect(rects.docTitle!.right).toBeLessThanOrEqual(rects.toolbox!.left)
@@ -103,7 +103,6 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
     expect(rects.contextRail!.top).toBeGreaterThanOrEqual(rects.toolbox!.bottom)
     expect(rects.selectionPanel!.left).toBeGreaterThanOrEqual(rects.sliderRail!.right)
     expect(rects.selectionPanel!.top).toBeGreaterThanOrEqual(rects.settings!.bottom)
-    expect(rects.selectionPanel!.bottom).toBeLessThanOrEqual(rects.bottomDock!.top + 1)
     expect(rects.bottomDock!.bottom).toBeLessThanOrEqual(rects.statusbar!.top + 1)
 
     // 4. Keyboard shortcuts (B -> Brush, Tab -> No-UI toggle) & focus-visible outline work on floating controls
@@ -201,6 +200,9 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await openEditor(page)
       await page.getByTestId('tool-selection').click()
+      await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
+      await page.getByTestId('mobile-tab-tools').tap()
+      await expect(page.getByTestId('selection-options-panel')).toBeVisible()
 
       const portrait = await page.evaluate(() => {
         const barStyle = (selector: string) => {
@@ -251,6 +253,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
         expect(ctrl.h, `mobile control height ${ctrl.id}`).toBeGreaterThanOrEqual(44)
       }
 
+      await page.getByTestId('mobile-sheet-collapse').tap()
       // Draw via touch after UI stays barless
       await page.getByTestId('tool-brush').tap()
       await page.getByTestId('active-color').fill('#e5484d')

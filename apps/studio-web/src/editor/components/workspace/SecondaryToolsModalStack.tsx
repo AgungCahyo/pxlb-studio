@@ -60,11 +60,11 @@ import {
   type ShapeMode,
   type SymmetryGroup,
   type ToolId,
+  type WandOptions,
 } from '../../model'
 import type {
   EyedropperSamplingMode,
   LightingToolOptionsState,
-  PersistedTextToolConfig,
 } from '../../tools/toolSystem'
 import {
   duplicateToolPreset,
@@ -92,7 +92,6 @@ import {
   captureCustomBrushFromWorking,
   captureCustomObjectFromWorking,
   computeHistogram,
-  rasterizeTextToWorking,
   reduceDocumentPalette,
   remapDocumentToPalette,
   replaceColorWithTolerance,
@@ -140,7 +139,6 @@ import type { ExportModal as ExportModalType } from '../ExportModal'
 import { isThreeDEnabled } from '../../config/featureFlags'
 import { normalizeProject3DSettings } from '../../three/settings'
 import type { AdditionalToolTab } from '../AdditionalToolsModal'
-import type { WandOptions } from '../SelectionOptionsBar'
 
 const ExportModal = lazy(() =>
   import('../ExportModal').then((mod) => ({ default: mod.ExportModal })),
@@ -296,9 +294,8 @@ export interface SecondaryToolsModalStackProps {
   readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly animationSpeedMultiplier: number
   readonly setAnimationSpeedMultiplier: Dispatch<SetStateAction<number>>
-  readonly textToolConfig?: PersistedTextToolConfig | undefined
-  readonly onUpdateTextToolConfig?: ((patch: Partial<PersistedTextToolConfig>) => void) | undefined
-  readonly onResetTextToolConfig?: (() => void) | undefined
+  readonly textPreview: TextToolParams | null
+  readonly textPlacementRef: MutableRefObject<TextPlacementHandler | null>
   readonly resizeDialogOpen: boolean
   readonly setResizeDialogOpen: Dispatch<SetStateAction<boolean>>
   readonly guidesDialogOpen: boolean
@@ -547,9 +544,8 @@ export function SecondaryToolsModalStack({
   onPreviewEffects,
   animationSpeedMultiplier,
   setAnimationSpeedMultiplier,
-  textToolConfig,
-  onUpdateTextToolConfig,
-  onResetTextToolConfig,
+  textPreview,
+  textPlacementRef,
   resizeDialogOpen,
   setResizeDialogOpen,
   guidesDialogOpen,
@@ -734,7 +730,6 @@ export function SecondaryToolsModalStack({
   onSyncDriveNow,
 }: SecondaryToolsModalStackProps) {
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
-  const joystickRevertRef = useRef<(() => void) | null>(null)
   const [additionalToolsMounted, setAdditionalToolsMounted] = useState(
     () => openAdditionalTools.length > 0,
   )
@@ -788,8 +783,7 @@ export function SecondaryToolsModalStack({
       selection,
     ],
   )
-  const [textPreview, setTextPreview] = useState<TextToolParams | null>(null)
-  const textPlacementRef = useRef<TextPlacementHandler | null>(null)
+  const joystickRevertRef = useRef<(() => void) | null>(null)
 
   const engageJoystick = (act: JoystickQuickAction, resetAfter: boolean) => {
     joystickRevertRef.current = null
@@ -1002,9 +996,6 @@ export function SecondaryToolsModalStack({
         secondaryColor={previousColor}
         paletteColors={documentModel.palette.colors}
         recentColors={recentColors}
-        docWidth={width}
-        docHeight={height}
-        documentId={documentModel.id}
         layers={Object.values(documentModel.layers)}
         activeLayerId={snapshot.activeLayerId}
         documentEffects={documentModel.effects ?? []}
@@ -1012,10 +1003,9 @@ export function SecondaryToolsModalStack({
         levelsChannel={levelsChannel}
         postProcessing={[...postProcessing]}
         animationSpeedMultiplier={animationSpeedMultiplier}
+        docWidth={width}
+        docHeight={height}
         hasSelection={selection !== null}
-        textToolConfig={textToolConfig}
-        onUpdateTextToolConfig={onUpdateTextToolConfig}
-        onResetTextToolConfig={onResetTextToolConfig}
         openTabs={openAdditionalTools}
         onActivateTab={openAdditionalTool}
         onCloseTab={closeAdditionalTool}
@@ -1121,42 +1111,6 @@ export function SecondaryToolsModalStack({
             )
           } else {
             notify(translateActive('msg.noPixelsOutlined'))
-          }
-        }}
-        onTextPreview={setTextPreview}
-        placementRef={textPlacementRef}
-        onApplyText={(params) => {
-          const current = historyRef.current.present
-          if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-            notify(translateActive('msg.layerLocked'))
-            return
-          }
-          const cel = findActiveCel(current)
-          if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
-            return
-          }
-          const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
-          const res = rasterizeTextToWorking(
-            working,
-            current.document,
-            params,
-            isBaseLayer(current.document, current.activeLayerId),
-            selection?.mask ?? null,
-          )
-          if (res.changed) {
-            commitDocument(
-              syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working), {
-                offsetX: 0,
-                offsetY: 0,
-                offCanvasPixels: preservedOffCanvas,
-              }),
-              translateActive('msg.rasterizedTextCommit', {
-                text: params.text.slice(0, 16),
-              }),
-            )
-            closeAdditionalTool('text')
-          } else {
-            notify(translateActive('msg.textNoVisiblePixels'))
           }
         }}
         onApplyAutoAa={(corners, intensity, allFrames) => {

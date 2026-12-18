@@ -7,8 +7,8 @@ import type {
   ShadingMode,
   ShapeMode,
   ToolId,
+  WandOptions,
 } from '../model'
-import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { LiquifyMode, TextAlignMode } from '../pixquareTools'
 
 export type EyedropperSamplingMode = 'composite' | 'current-layer'

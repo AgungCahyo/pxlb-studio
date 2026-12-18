@@ -216,6 +216,14 @@ export interface BucketOptions {
   readonly diagonal?: boolean
 }
 
+export interface WandOptions {
+  readonly contiguous: boolean
+  readonly tolerance: number
+  readonly samplingMode: SamplingMode
+  readonly samplingLayerId?: string | null
+  readonly diagonal?: boolean
+}
+
 export const LAYER_BLEND_MODES = [
   'normal',
   'multiply',

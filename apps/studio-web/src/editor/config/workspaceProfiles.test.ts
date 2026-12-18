@@ -59,7 +59,7 @@ describe('workspaceProfiles & adaptive panel management', () => {
       palette: true,
       timeline: true,
       reference: false,
-      properties: false,
+      properties: true,
     })
     expect(profile2d.collapsedPanels).toEqual({
       gesture: false,

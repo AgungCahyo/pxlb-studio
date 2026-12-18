@@ -2,21 +2,134 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type Dispatch,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
+  type SetStateAction,
 } from 'react'
 import { setColorDragData } from '../../colorDrag'
 import { Icon, type IconName } from '../../icons'
-import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 import type { Point } from '../../model'
 import { PalettePanel } from '../FloatingPanels'
 import { TimelinePanel } from '../TimelinePanel'
 import { usePopoverDismiss } from '../usePopoverDismiss'
-import { TOOL_PARAM_BOUNDS, toolSupportsOpacity, toolUsesBrushSize } from '../../tools/toolSystem'
-import { ContextActionRail } from '../workspace/ContextActionRail'
+import type { PropertiesPanel } from '../inspector/PropertiesPanel'
+import { SelectionInspectorContent } from '../inspector/SelectionInspectorContent'
+import { TextInspectorContent } from '../inspector/TextInspectorContent'
+import { ToolInspectorContent } from '../inspector/ToolInspectorContent'
+import type { WorkspacePreferences } from '../SettingsModal'
 
 export type MobileSheetTab = 'tools' | 'colors' | 'layers' | 'frames'
+
+export type MobileInspectorSharedProps = Pick<
+  ComponentProps<typeof PropertiesPanel>,
+  | 'tool'
+  | 'brushSize'
+  | 'brushOpacity'
+  | 'showOpacity'
+  | 'sizeBookmarks'
+  | 'brushMode'
+  | 'ditherPattern'
+  | 'shadingMode'
+  | 'watercolorMode'
+  | 'sprayMode'
+  | 'sprayIntensity'
+  | 'stabilizer'
+  | 'strokeAutoAa'
+  | 'shapeMode'
+  | 'polygonSides'
+  | 'polygonCornerRadius'
+  | 'shapePerfectRatio'
+  | 'shapeCenterOrigin'
+  | 'perfectAngle'
+  | 'lineCurveMode'
+  | 'liquifyMode'
+  | 'eyedropperSamplingMode'
+  | 'returnAfterEyedropper'
+  | 'pixelPerfect'
+  | 'bucketOptions'
+  | 'layers'
+  | 'activeLayerId'
+  | 'rotAngleDeg'
+  | 'lightingToolOptions'
+  | 'activeCustomBrushName'
+  | 'activeCustomObjectName'
+  | 'toolPresets'
+  | 'documentId'
+  | 'isToolModified'
+  | 'activeColor'
+  | 'recentColors'
+  | 'paletteColors'
+  | 'onChangeBrushSize'
+  | 'onChangeBrushOpacity'
+  | 'onChangeBrushMode'
+  | 'onChangeDitherPattern'
+  | 'onChangeShadingMode'
+  | 'onToggleWatercolor'
+  | 'onTogglePixelPerfect'
+  | 'onChangeSprayMode'
+  | 'onChangeSprayIntensity'
+  | 'onChangeStabilizer'
+  | 'onToggleStrokeAutoAa'
+  | 'onChangeShapeMode'
+  | 'onChangePolygonSides'
+  | 'onChangePolygonCornerRadius'
+  | 'onToggleShapePerfectRatio'
+  | 'onToggleShapeCenterOrigin'
+  | 'onTogglePerfectAngle'
+  | 'onToggleLineCurveMode'
+  | 'onChangeLiquifyMode'
+  | 'onChangeEyedropperSamplingMode'
+  | 'onToggleReturnAfterEyedropper'
+  | 'onUpdateBucketOptions'
+  | 'onChangeRotAngleDeg'
+  | 'onApplyRotSprite'
+  | 'onUpdateLightingToolOptions'
+  | 'onApplyToolPreset'
+  | 'onResetActiveTool'
+  | 'onOpenPresetsDialog'
+  | 'selection'
+  | 'selectionType'
+  | 'selectionMode'
+  | 'wandOptions'
+  | 'colorRangeOptions'
+  | 'marchingAntsOpacity'
+  | 'polygonPointCount'
+  | 'canPasteSelection'
+  | 'keyboardShortcuts'
+  | 'transformSession'
+  | 'floatingPasteSession'
+  | 'onChangeSelectionType'
+  | 'onChangeSelectionMode'
+  | 'onChangeWandOptions'
+  | 'onChangeColorRangeOptions'
+  | 'onChangeAntsOpacity'
+  | 'onCommitPolygon'
+  | 'onCancelPolygon'
+  | 'onUpdateTransformSession'
+  | 'onCommitTransformSession'
+  | 'onCancelTransformSession'
+  | 'onUpdateFloatingPasteSession'
+  | 'onCommitFloatingPasteSession'
+  | 'onCancelFloatingPasteSession'
+  | 'onEnterTransform'
+  | 'onMorphSelection'
+  | 'onCopySelection'
+  | 'onCutSelection'
+  | 'onPasteSelection'
+  | 'onDuplicateSelection'
+  | 'onSelectAllSelection'
+  | 'onInvertSelection'
+  | 'onClearSelection'
+  | 'onDeselectSelection'
+  | 'onFlipH'
+  | 'onFlipV'
+  | 'onRotate90'
+  | 'textEditing'
+  | 'docWidth'
+  | 'docHeight'
+>
 
 export interface MobileContextualDockProps {
   readonly containerRef?: RefObject<HTMLDivElement | null> | undefined
@@ -25,20 +138,17 @@ export interface MobileContextualDockProps {
   readonly zoom: number
   readonly canvasRotation: number
   readonly previewOpen: boolean
-  readonly brushSize: number
-  readonly brushOpacity: number
-  readonly showOpacity: boolean
-  readonly sizeBookmarks: readonly number[]
   readonly activeColor: string
   readonly previousColor: string
-  readonly onChangeBrushSize: (size: number) => void
-  readonly onChangeBrushOpacity: (opacity: number) => void
+  readonly prefs: WorkspacePreferences
+  readonly onUpdatePrefs: Dispatch<SetStateAction<WorkspacePreferences>>
   readonly onOpenColorPicker: () => void
   readonly onApplyZoomPreset: (zoom: number, pan: Point) => void
   readonly onFitView: () => void
+  readonly onExport: () => void
   readonly onResetRotation: () => void
   readonly onTogglePreview: () => void
-  readonly contextRailProps: Omit<ComponentProps<typeof ContextActionRail>, 'layout'>
+  readonly inspectorProps: MobileInspectorSharedProps
   readonly paletteProps: Omit<ComponentProps<typeof PalettePanel>, 'open' | 'embedded'>
   readonly timelineProps: Omit<
     ComponentProps<typeof TimelinePanel>,
@@ -68,20 +178,17 @@ export function MobileContextualDock({
   zoom,
   canvasRotation,
   previewOpen,
-  brushSize,
-  brushOpacity,
-  showOpacity,
-  sizeBookmarks,
   activeColor,
   previousColor,
-  onChangeBrushSize,
-  onChangeBrushOpacity,
+  prefs,
+  onUpdatePrefs,
   onOpenColorPicker,
   onApplyZoomPreset,
   onFitView,
+  onExport,
   onResetRotation,
   onTogglePreview,
-  contextRailProps,
+  inspectorProps,
   paletteProps,
   timelineProps,
 }: MobileContextualDockProps) {
@@ -101,9 +208,12 @@ export function MobileContextualDock({
   })
 
   const zoomPercent = Math.round(zoom * 100)
-  const presetSizes = Array.from(new Set([1, 2, 4, 8, 16, ...sizeBookmarks]))
-    .filter((v) => v >= TOOL_PARAM_BOUNDS.brushSize.min && v <= TOOL_PARAM_BOUNDS.brushSize.max)
-    .sort((a, b) => a - b)
+  const isTextEditing = inspectorProps.textEditing.textEditingOpen
+  const isSelectionContext =
+    !isTextEditing &&
+    (inspectorProps.tool === 'selection' ||
+      inspectorProps.transformSession !== null ||
+      inspectorProps.floatingPasteSession !== null)
 
   const handleSheetHandlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.stopPropagation()
@@ -132,6 +242,15 @@ export function MobileContextualDock({
     }
   }
 
+  const activeTabTitle =
+    activeTab === 'tools'
+      ? isTextEditing
+        ? t('pro.props.textSection')
+        : isSelectionContext
+          ? t('selectionPanel.title')
+          : t('mobile.tab.tools')
+      : t(SHEET_TABS.find((tab) => tab.id === activeTab)?.labelKey ?? 'mobile.tab.tools')
+
   return (
     <div
       ref={containerRef}
@@ -144,7 +263,7 @@ export function MobileContextualDock({
           className="mobile-bottom-sheet bevel-panel"
           data-testid="mobile-bottom-sheet"
           data-mobile-tab={activeTab}
-          aria-label={t(SHEET_TABS.find((tab) => tab.id === activeTab)?.labelKey ?? 'mobile.tab.tools')}
+          aria-label={activeTabTitle}
         >
           <div
             className="mobile-sheet-handle-bar"
@@ -154,9 +273,7 @@ export function MobileContextualDock({
             onPointerCancel={handleSheetHandlePointerCancel}
           >
             <span className="mobile-sheet-pill" aria-hidden="true" />
-            <span className="mobile-sheet-title">
-              {t(SHEET_TABS.find((tab) => tab.id === activeTab)?.labelKey ?? 'mobile.tab.tools')}
-            </span>
+            <span className="mobile-sheet-title">{activeTabTitle}</span>
             <button
               type="button"
               className="mini-button mobile-sheet-collapse-btn"
@@ -172,74 +289,168 @@ export function MobileContextualDock({
           <div className="mobile-sheet-body">
             {activeTab === 'tools' ? (
               <div className="mobile-sheet-tools-wrap" data-testid="mobile-sheet-tools">
-                {toolUsesBrushSize(contextRailProps.tool) ||
-                (showOpacity && toolSupportsOpacity(contextRailProps.tool)) ? (
-                  <div className="mobile-sheet-sliders">
-                    {toolUsesBrushSize(contextRailProps.tool) ? (
-                      <>
-                        <div className="sheet-range-row slider-num-pair">
-                          <span className="sheet-range-label">{t('rail.brushSize')}</span>
-                          <input
-                            type="range"
-                            min={TOOL_PARAM_BOUNDS.brushSize.min}
-                            max={TOOL_PARAM_BOUNDS.brushSize.max}
-                            value={brushSize}
-                            data-testid="brush-size"
-                            aria-label={t('rail.brushSize')}
-                            onChange={(e) => onChangeBrushSize(Number(e.target.value))}
-                          />
-                          <NumericInput
-                            min={TOOL_PARAM_BOUNDS.brushSize.min}
-                            max={TOOL_PARAM_BOUNDS.brushSize.max}
-                            unit="px"
-                            defaultValue={TOOL_PARAM_BOUNDS.brushSize.defaultValue}
-                            data-testid="mobile-sheet-brush-size-num"
-                            aria-label={t('rail.brushSize')}
-                            value={brushSize}
-                            onCommit={onChangeBrushSize}
-                          />
-                        </div>
-                        <div className="mobile-quick-size-chips">
-                          {presetSizes.map((sz) => (
-                            <button
-                              key={sz}
-                              type="button"
-                              className={`mini-button tabular ${brushSize === sz ? 'active' : ''}`}
-                              onClick={() => onChangeBrushSize(sz)}
-                            >
-                              {sz}px
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    ) : null}
-                    {showOpacity && toolSupportsOpacity(contextRailProps.tool) ? (
-                      <div className="sheet-range-row slider-num-pair">
-                        <span className="sheet-range-label">{t('rail.brushOpacity')}</span>
-                        <input
-                          type="range"
-                          min={TOOL_PARAM_BOUNDS.brushOpacity.min}
-                          max={TOOL_PARAM_BOUNDS.brushOpacity.max}
-                          value={brushOpacity}
-                          data-testid="brush-opacity"
-                          aria-label={t('rail.brushOpacity')}
-                          onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
-                        />
-                        <NumericInput
-                          min={TOOL_PARAM_BOUNDS.brushOpacity.min}
-                          max={TOOL_PARAM_BOUNDS.brushOpacity.max}
-                          unit="%"
-                          defaultValue={TOOL_PARAM_BOUNDS.brushOpacity.defaultValue}
-                          data-testid="mobile-sheet-brush-opacity-num"
-                          aria-label={t('rail.brushOpacity')}
-                          value={brushOpacity}
-                          onCommit={onChangeBrushOpacity}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                <ContextActionRail {...contextRailProps} layout="sheet" />
+                {isTextEditing ? (
+                  <TextInspectorContent
+                    textEditing={inspectorProps.textEditing}
+                    docWidth={inspectorProps.docWidth}
+                    docHeight={inspectorProps.docHeight}
+                    paletteColors={inspectorProps.paletteColors}
+                    onDone={() => {
+                      inspectorProps.textEditing.closeTextEditing()
+                      onChangeTab(null)
+                    }}
+                  />
+                ) : isSelectionContext ? (
+                  <SelectionInspectorContent
+                    selection={inspectorProps.selection}
+                    selectionType={inspectorProps.selectionType}
+                    selectionMode={inspectorProps.selectionMode}
+                    wandOptions={inspectorProps.wandOptions}
+                    colorRangeOptions={inspectorProps.colorRangeOptions}
+                    marchingAntsOpacity={inspectorProps.marchingAntsOpacity}
+                    polygonPointCount={inspectorProps.polygonPointCount}
+                    canPasteSelection={inspectorProps.canPasteSelection}
+                    transformSession={inspectorProps.transformSession}
+                    floatingPasteSession={inspectorProps.floatingPasteSession}
+                    keyboardShortcuts={inspectorProps.keyboardShortcuts}
+                    onChangeType={inspectorProps.onChangeSelectionType}
+                    onChangeMode={inspectorProps.onChangeSelectionMode}
+                    onChangeWandOptions={inspectorProps.onChangeWandOptions}
+                    onChangeColorRangeOptions={inspectorProps.onChangeColorRangeOptions}
+                    onMorphSelection={inspectorProps.onMorphSelection}
+                    onChangeAntsOpacity={inspectorProps.onChangeAntsOpacity}
+                    onCommitPolygon={inspectorProps.onCommitPolygon}
+                    onCancelPolygon={inspectorProps.onCancelPolygon}
+                    onEnterTransform={inspectorProps.onEnterTransform}
+                    onUpdateTransformSession={inspectorProps.onUpdateTransformSession}
+                    onCommitTransformSession={inspectorProps.onCommitTransformSession}
+                    onCancelTransformSession={inspectorProps.onCancelTransformSession}
+                    onUpdateFloatingPasteSession={inspectorProps.onUpdateFloatingPasteSession}
+                    onCommitFloatingPasteSession={inspectorProps.onCommitFloatingPasteSession}
+                    onCancelFloatingPasteSession={inspectorProps.onCancelFloatingPasteSession}
+                    onCopySelection={inspectorProps.onCopySelection}
+                    onCutSelection={inspectorProps.onCutSelection}
+                    onPasteSelection={inspectorProps.onPasteSelection}
+                    onDuplicateSelection={inspectorProps.onDuplicateSelection}
+                    onClearSelection={inspectorProps.onClearSelection}
+                    onSelectAll={inspectorProps.onSelectAllSelection}
+                    onInvert={inspectorProps.onInvertSelection}
+                    onDeselect={inspectorProps.onDeselectSelection}
+                    onFlipH={inspectorProps.onFlipH}
+                    onFlipV={inspectorProps.onFlipV}
+                    onRotate90={inspectorProps.onRotate90}
+                  />
+                ) : (
+                  <ToolInspectorContent
+                    tool={inspectorProps.tool}
+                    brushSize={inspectorProps.brushSize}
+                    brushOpacity={inspectorProps.brushOpacity}
+                    showOpacity={inspectorProps.showOpacity}
+                    sizeBookmarks={inspectorProps.sizeBookmarks}
+                    brushMode={inspectorProps.brushMode}
+                    ditherPattern={inspectorProps.ditherPattern}
+                    shadingMode={inspectorProps.shadingMode}
+                    watercolorMode={inspectorProps.watercolorMode}
+                    sprayMode={inspectorProps.sprayMode}
+                    sprayIntensity={inspectorProps.sprayIntensity}
+                    stabilizer={inspectorProps.stabilizer}
+                    strokeAutoAa={inspectorProps.strokeAutoAa}
+                    shapeMode={inspectorProps.shapeMode}
+                    polygonSides={inspectorProps.polygonSides}
+                    polygonCornerRadius={inspectorProps.polygonCornerRadius}
+                    shapePerfectRatio={inspectorProps.shapePerfectRatio}
+                    shapeCenterOrigin={inspectorProps.shapeCenterOrigin}
+                    perfectAngle={inspectorProps.perfectAngle}
+                    lineCurveMode={inspectorProps.lineCurveMode}
+                    liquifyMode={inspectorProps.liquifyMode}
+                    eyedropperSamplingMode={inspectorProps.eyedropperSamplingMode}
+                    returnAfterEyedropper={inspectorProps.returnAfterEyedropper}
+                    pixelPerfect={inspectorProps.pixelPerfect}
+                    bucketOptions={inspectorProps.bucketOptions}
+                    layers={inspectorProps.layers}
+                    activeLayerId={inspectorProps.activeLayerId}
+                    rotAngleDeg={inspectorProps.rotAngleDeg}
+                    showMoveQuickActions
+                    lightingToolOptions={inspectorProps.lightingToolOptions}
+                    activeCustomBrushName={inspectorProps.activeCustomBrushName}
+                    activeCustomObjectName={inspectorProps.activeCustomObjectName}
+                    toolPresets={inspectorProps.toolPresets}
+                    documentId={inspectorProps.documentId}
+                    isToolModified={inspectorProps.isToolModified}
+                    activeColor={inspectorProps.activeColor}
+                    recentColors={inspectorProps.recentColors}
+                    selection={inspectorProps.selection}
+                    onChangeBrushSize={inspectorProps.onChangeBrushSize}
+                    onChangeBrushOpacity={inspectorProps.onChangeBrushOpacity}
+                    onChangeBrushMode={inspectorProps.onChangeBrushMode}
+                    onChangeDitherPattern={inspectorProps.onChangeDitherPattern}
+                    onChangeShadingMode={inspectorProps.onChangeShadingMode}
+                    onToggleWatercolor={inspectorProps.onToggleWatercolor}
+                    onTogglePixelPerfect={inspectorProps.onTogglePixelPerfect}
+                    onChangeSprayMode={inspectorProps.onChangeSprayMode}
+                    onChangeSprayIntensity={inspectorProps.onChangeSprayIntensity}
+                    onChangeStabilizer={inspectorProps.onChangeStabilizer}
+                    onToggleStrokeAutoAa={inspectorProps.onToggleStrokeAutoAa}
+                    onChangeShapeMode={inspectorProps.onChangeShapeMode}
+                    onChangePolygonSides={inspectorProps.onChangePolygonSides}
+                    onChangePolygonCornerRadius={inspectorProps.onChangePolygonCornerRadius}
+                    onToggleShapePerfectRatio={inspectorProps.onToggleShapePerfectRatio}
+                    onToggleShapeCenterOrigin={inspectorProps.onToggleShapeCenterOrigin}
+                    onTogglePerfectAngle={inspectorProps.onTogglePerfectAngle}
+                    onToggleLineCurveMode={inspectorProps.onToggleLineCurveMode}
+                    onChangeLiquifyMode={inspectorProps.onChangeLiquifyMode}
+                    onChangeEyedropperSamplingMode={inspectorProps.onChangeEyedropperSamplingMode}
+                    onToggleReturnAfterEyedropper={inspectorProps.onToggleReturnAfterEyedropper}
+                    onUpdateBucketOptions={inspectorProps.onUpdateBucketOptions}
+                    onChangeRotAngleDeg={inspectorProps.onChangeRotAngleDeg}
+                    onApplyRotSprite={inspectorProps.onApplyRotSprite}
+                    onUpdateLightingToolOptions={inspectorProps.onUpdateLightingToolOptions}
+                    onApplyToolPreset={inspectorProps.onApplyToolPreset}
+                    onResetActiveTool={inspectorProps.onResetActiveTool}
+                    onOpenPresetsDialog={inspectorProps.onOpenPresetsDialog}
+                    onFlipH={inspectorProps.onFlipH}
+                    onFlipV={inspectorProps.onFlipV}
+                    onRotate90={inspectorProps.onRotate90}
+                  />
+                )}
+
+                <div
+                  className="properties-toggle-grid mobile-sheet-canvas-actions"
+                  role="group"
+                  aria-label={t('ctxRail.group.viewExport')}
+                >
+                  <button
+                    type="button"
+                    className={`mini-button ${prefs.showPixelGrid ? 'active' : ''}`}
+                    onClick={() =>
+                      onUpdatePrefs((p) => ({ ...p, showPixelGrid: !p.showPixelGrid }))
+                    }
+                  >
+                    <Icon name="grid" />
+                    <span>{t('ctxRail.toggleGrid')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-button ${prefs.tiledMode ? 'active' : ''}`}
+                    onClick={() => onUpdatePrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
+                  >
+                    <Icon name="tiles" />
+                    <span>{t('ctxRail.toggleTiled')}</span>
+                  </button>
+                  <button type="button" className="mini-button" onClick={onFitView}>
+                    <Icon name="fit-view" />
+                    <span>{t('ctxRail.fitView')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="export"
+                    onClick={onExport}
+                  >
+                    <Icon name="export" />
+                    <span>{t('ctxRail.exportPng')}</span>
+                  </button>
+                </div>
               </div>
             ) : null}
 
@@ -442,3 +653,4 @@ export function MobileContextualDock({
     </div>
   )
 }
+

@@ -1,59 +1,22 @@
-import { Icon, type IconName } from '../icons'
-import { NumericInput } from '../input/NumericInput'
-import { formatShortcutForDisplay, resolveKeyboardShortcuts, type KeyboardShortcutMap } from '../config/keyboardShortcuts'
+import {
+  formatShortcutForDisplay,
+  resolveKeyboardShortcuts,
+  type KeyboardShortcutMap,
+} from '../../config/keyboardShortcuts'
+import type { FloatingPasteSession, TransformSession } from '../../config/workspaceDefaults'
+import { Icon, type IconName } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
+import type { MessageId } from '../../locale'
+import { useStudioText } from '../../localeContext'
 import type {
   ColorRangeSelectionOptions,
-  SamplingMode,
+  EditorSelection,
   SelectionCombineMode,
-  SelectionRect,
   SelectionShapeType,
-} from '../model'
-import { useStudioText } from '../localeContext'
-import type { MessageId } from '../locale'
-import { TOOL_PARAM_BOUNDS } from '../tools/toolSystem'
-import { FloatingToolPanel } from './FloatingToolPanel'
-
-export interface WandOptions {
-  readonly contiguous: boolean
-  readonly tolerance: number
-  readonly samplingMode: SamplingMode
-  readonly samplingLayerId?: string | null
-  readonly diagonal?: boolean
-}
-
-export interface SelectionOptionsPanelProps {
-  readonly open: boolean
-  readonly selectionType: SelectionShapeType
-  readonly selectionMode: SelectionCombineMode
-  readonly wandOptions: WandOptions
-  readonly colorRangeOptions?: ColorRangeSelectionOptions | undefined
-  readonly selectionBounds?: SelectionRect | null | undefined
-  readonly marchingAntsOpacity: number
-  readonly polygonPointCount: number
-  readonly hasSelection: boolean
-  readonly canPasteSelection?: boolean
-  readonly floatingPasteActive?: boolean
-  readonly transformActive?: boolean
-  readonly keyboardShortcuts?: Partial<Record<string, string>>
-  readonly onChangeType: (type: SelectionShapeType) => void
-  readonly onChangeMode: (mode: SelectionCombineMode) => void
-  readonly onChangeWandOptions: (patch: Partial<WandOptions>) => void
-  readonly onChangeColorRangeOptions?: ((patch: Partial<ColorRangeSelectionOptions>) => void) | undefined
-  readonly onMorphSelection?: ((delta: 1 | -1) => void) | undefined
-  readonly onChangeAntsOpacity: (opacity: number) => void
-  readonly onCommitPolygon: () => void
-  readonly onCancelPolygon: () => void
-  readonly onEnterTransform?: () => void
-  readonly onCopySelection?: () => void
-  readonly onCutSelection?: () => void
-  readonly onPasteSelection?: () => void
-  readonly onDuplicateSelection?: () => void
-  readonly onClearSelection?: () => void
-  readonly onSelectAll: () => void
-  readonly onInvert: () => void
-  readonly onDeselect: () => void
-  readonly onClose: () => void
-}
+  WandOptions,
+} from '../../model'
+import { TOOL_PARAM_BOUNDS } from '../../tools/toolSystem'
+import { InspectorSection } from './InspectorPrimitives'
 
 const SELECTION_TYPES: readonly (readonly [SelectionShapeType, IconName, MessageId, MessageId])[] = [
   ['box', 'selection', 'selBar.extra.box', 'selBar.extra.boxTitle'],
@@ -81,19 +44,59 @@ const SELECTION_TYPE_NOTE_KEYS: Record<SelectionShapeType, MessageId> = {
   'color-range': 'selBar.type.colorRange',
 }
 
-export function SelectionOptionsPanel({
-  open,
+export interface SelectionInspectorContentProps {
+  readonly selection: EditorSelection | null
+  readonly selectionType: SelectionShapeType
+  readonly selectionMode: SelectionCombineMode
+  readonly wandOptions: WandOptions
+  readonly colorRangeOptions: ColorRangeSelectionOptions
+  readonly marchingAntsOpacity: number
+  readonly polygonPointCount: number
+  readonly canPasteSelection: boolean
+  readonly transformSession: TransformSession | null
+  readonly floatingPasteSession: FloatingPasteSession | null
+  readonly keyboardShortcuts?: Partial<Record<string, string>> | undefined
+  readonly onChangeType: (type: SelectionShapeType) => void
+  readonly onChangeMode: (mode: SelectionCombineMode) => void
+  readonly onChangeWandOptions: (patch: Partial<WandOptions>) => void
+  readonly onChangeColorRangeOptions: (patch: Partial<ColorRangeSelectionOptions>) => void
+  readonly onMorphSelection: (delta: 1 | -1) => void
+  readonly onChangeAntsOpacity: (opacity: number) => void
+  readonly onCommitPolygon: () => void
+  readonly onCancelPolygon: () => void
+  readonly onEnterTransform: () => void
+  readonly onUpdateTransformSession: (updater: (curr: TransformSession) => TransformSession) => void
+  readonly onCommitTransformSession: () => void
+  readonly onCancelTransformSession: () => void
+  readonly onUpdateFloatingPasteSession: (
+    updater: (curr: FloatingPasteSession) => FloatingPasteSession,
+  ) => void
+  readonly onCommitFloatingPasteSession: () => void
+  readonly onCancelFloatingPasteSession: () => void
+  readonly onCopySelection: () => void
+  readonly onCutSelection: () => void
+  readonly onPasteSelection: () => void
+  readonly onDuplicateSelection: () => void
+  readonly onClearSelection: () => void
+  readonly onSelectAll: () => void
+  readonly onInvert: () => void
+  readonly onDeselect: () => void
+  readonly onFlipH: () => void
+  readonly onFlipV: () => void
+  readonly onRotate90: () => void
+}
+
+export function SelectionInspectorContent({
+  selection,
   selectionType,
   selectionMode,
   wandOptions,
   colorRangeOptions,
-  selectionBounds = null,
   marchingAntsOpacity,
   polygonPointCount,
-  hasSelection,
-  canPasteSelection = false,
-  floatingPasteActive = false,
-  transformActive = false,
+  canPasteSelection,
+  transformSession,
+  floatingPasteSession,
   keyboardShortcuts,
   onChangeType,
   onChangeMode,
@@ -104,6 +107,12 @@ export function SelectionOptionsPanel({
   onCommitPolygon,
   onCancelPolygon,
   onEnterTransform,
+  onUpdateTransformSession,
+  onCommitTransformSession,
+  onCancelTransformSession,
+  onUpdateFloatingPasteSession,
+  onCommitFloatingPasteSession,
+  onCancelFloatingPasteSession,
   onCopySelection,
   onCutSelection,
   onPasteSelection,
@@ -112,14 +121,26 @@ export function SelectionOptionsPanel({
   onSelectAll,
   onInvert,
   onDeselect,
-  onClose,
-}: SelectionOptionsPanelProps) {
+  onFlipH,
+  onFlipV,
+  onRotate90,
+}: SelectionInspectorContentProps) {
   const t = useStudioText()
   const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
   const hintKey = (id: keyof KeyboardShortcutMap): string => {
     const b = resolvedShortcuts[id]
     return b ? ` (${formatShortcutForDisplay(b)})` : ''
   }
+
+  const hasSelection = selection !== null
+  const floatingPasteActive = floatingPasteSession !== null
+  const activeTransform =
+    transformSession !== null
+      ? transformSession
+      : floatingPasteSession?.transformActive
+        ? floatingPasteSession
+        : null
+  const transformActive = activeTransform !== null
 
   const contextualTipKey: MessageId =
     selectionMode !== 'replace'
@@ -131,20 +152,22 @@ export function SelectionOptionsPanel({
           : 'selectionPanel.tip.box'
 
   return (
-    <FloatingToolPanel
-      open={open}
-      title={t('selectionPanel.title')}
-      note={t(SELECTION_TYPE_NOTE_KEYS[selectionType])}
-      anchorSelector="[data-testid='tool-selection']"
-      positionKey="selection-options"
-      testId="selection-options-panel"
-      closeOnEscape={false}
-      autoFocus={false}
-      nonModalToolInspector
-      preferLeftLane
-      onClose={onClose}
+    <InspectorSection
+      title={t('pro.props.selectionSection')}
+      badge={
+        selection
+          ? `${selection.rect.width}×${selection.rect.height}`
+          : activeTransform
+            ? t('pro.props.transformBtn')
+            : t(SELECTION_TYPE_NOTE_KEYS[selectionType])
+      }
+      testId="props-section-selection"
     >
-      <div className="sel-panel-stack" aria-label={t('selBar.extra.barAria')}>
+      <div
+        className="sel-panel-stack"
+        data-testid="selection-options-panel"
+        aria-label={t('selBar.extra.barAria')}
+      >
         <section className="sel-panel-section" aria-label={t('selBar.extra.typeGroupAria')}>
           <div className="sel-panel-section-head">{t('selectionPanel.section.shape')}</div>
           <div className="sel-panel-grid-5" role="group" aria-label={t('selBar.extra.typeGroupAria')}>
@@ -268,16 +291,14 @@ export function SelectionOptionsPanel({
               <span>{wandOptions.diagonal ? t('ctxRail.fill.8way') : t('ctxRail.fill.4way')}</span>
             </button>
           </section>
-        ) : selectionType === 'color-range' && colorRangeOptions && onChangeColorRangeOptions ? (
+        ) : selectionType === 'color-range' ? (
           <section
             className="sel-panel-section sel-panel-contextual"
             role="group"
             aria-label={t('selBar.type.colorRangeTitle')}
             data-testid="sel-color-range-options"
           >
-            <div className="sel-panel-section-head">
-              {t('selBar.type.colorRangeTitle')}
-            </div>
+            <div className="sel-panel-section-head">{t('selBar.type.colorRangeTitle')}</div>
             {colorRangeOptions.sampledHex ? (
               <div
                 className="sel-color-range-swatch"
@@ -466,18 +487,16 @@ export function SelectionOptionsPanel({
             >
               <span>{t('selectionBar.invert')}</span>
             </button>
-            {onEnterTransform ? (
-              <button
-                type="button"
-                className={`sel-opt-btn ${transformActive ? 'active' : ''}`}
-                data-testid="sel-transform-toggle"
-                disabled={!hasSelection}
-                title={`${t('selBar.extra.transformTitle')}${hintKey('edit-transform')}`}
-                onClick={onEnterTransform}
-              >
-                <span>{t('selectionBar.transform')}</span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={`sel-opt-btn ${transformActive ? 'active' : ''}`}
+              data-testid="sel-transform-toggle"
+              disabled={!hasSelection && !floatingPasteActive}
+              title={`${t('selBar.extra.transformTitle')}${hintKey('edit-transform')}`}
+              onClick={onEnterTransform}
+            >
+              <span>{t('selectionBar.transform')}</span>
+            </button>
             <button
               type="button"
               className="sel-opt-btn"
@@ -488,116 +507,243 @@ export function SelectionOptionsPanel({
             >
               <span>{t('selectionBar.deselect')}</span>
             </button>
-            {onMorphSelection ? (
-              <>
-                <button
-                  type="button"
-                  className="sel-opt-btn"
-                  data-testid="sel-expand"
-                  disabled={!hasSelection}
-                  title={t('selBar.morph.expandTitle')}
-                  onClick={() => onMorphSelection(1)}
-                >
-                  <span>{t('selBar.morph.expand')}</span>
-                </button>
-                <button
-                  type="button"
-                  className="sel-opt-btn"
-                  data-testid="sel-contract"
-                  disabled={!hasSelection}
-                  title={t('selBar.morph.contractTitle')}
-                  onClick={() => onMorphSelection(-1)}
-                >
-                  <span>{t('selBar.morph.contract')}</span>
-                </button>
-              </>
-            ) : null}
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-expand"
+              disabled={!hasSelection}
+              title={t('selBar.morph.expandTitle')}
+              onClick={() => onMorphSelection(1)}
+            >
+              <span>{t('selBar.morph.expand')}</span>
+            </button>
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-contract"
+              disabled={!hasSelection}
+              title={t('selBar.morph.contractTitle')}
+              onClick={() => onMorphSelection(-1)}
+            >
+              <span>{t('selBar.morph.contract')}</span>
+            </button>
           </div>
-          {selectionBounds !== null ? (
+          {selection !== null ? (
             <div className="sel-opt-hint tabular" data-testid="sel-bounds-readout">
               {t('selBar.boundsLabel', {
-                w: selectionBounds.width,
-                h: selectionBounds.height,
-                x: selectionBounds.x,
-                y: selectionBounds.y,
+                w: selection.rect.width,
+                h: selection.rect.height,
+                x: selection.rect.x,
+                y: selection.rect.y,
               })}
             </div>
           ) : null}
         </section>
 
+        {activeTransform !== null || hasSelection || floatingPasteActive ? (
+          <section className="sel-panel-section" aria-label={t('selectionBar.transform')}>
+            {activeTransform !== null ? (
+              <div className="properties-transform-grid">
+                <label className="properties-num-cell">
+                  <span>dX</span>
+                  <NumericInput
+                    min={-1024}
+                    max={1024}
+                    unit="px"
+                    defaultValue={0}
+                    commitOnValidChange
+                    value={Math.round(activeTransform.dx)}
+                    onCommit={(dx) => {
+                      if (transformSession !== null) {
+                        onUpdateTransformSession((c) => ({ ...c, dx }))
+                      } else if (floatingPasteSession !== null) {
+                        onUpdateFloatingPasteSession((c) => ({ ...c, dx }))
+                      }
+                    }}
+                  />
+                </label>
+                <label className="properties-num-cell">
+                  <span>dY</span>
+                  <NumericInput
+                    min={-1024}
+                    max={1024}
+                    unit="px"
+                    defaultValue={0}
+                    commitOnValidChange
+                    value={Math.round(activeTransform.dy)}
+                    onCommit={(dy) => {
+                      if (transformSession !== null) {
+                        onUpdateTransformSession((c) => ({ ...c, dy }))
+                      } else if (floatingPasteSession !== null) {
+                        onUpdateFloatingPasteSession((c) => ({ ...c, dy }))
+                      }
+                    }}
+                  />
+                </label>
+                <label className="properties-num-cell">
+                  <span>Scale X</span>
+                  <NumericInput
+                    min={5}
+                    max={800}
+                    unit="%"
+                    defaultValue={100}
+                    commitOnValidChange
+                    value={Math.round(activeTransform.scaleX * 100)}
+                    onCommit={(pct) => {
+                      const scaleX = pct / 100
+                      if (transformSession !== null) {
+                        onUpdateTransformSession((c) => ({ ...c, scaleX }))
+                      } else if (floatingPasteSession !== null) {
+                        onUpdateFloatingPasteSession((c) => ({ ...c, scaleX }))
+                      }
+                    }}
+                  />
+                </label>
+                <label className="properties-num-cell">
+                  <span>Scale Y</span>
+                  <NumericInput
+                    min={5}
+                    max={800}
+                    unit="%"
+                    defaultValue={100}
+                    commitOnValidChange
+                    value={Math.round(activeTransform.scaleY * 100)}
+                    onCommit={(pct) => {
+                      const scaleY = pct / 100
+                      if (transformSession !== null) {
+                        onUpdateTransformSession((c) => ({ ...c, scaleY }))
+                      } else if (floatingPasteSession !== null) {
+                        onUpdateFloatingPasteSession((c) => ({ ...c, scaleY }))
+                      }
+                    }}
+                  />
+                </label>
+                <label className="properties-num-cell">
+                  <span>Rot</span>
+                  <NumericInput
+                    min={-360}
+                    max={360}
+                    unit="°"
+                    defaultValue={0}
+                    commitOnValidChange
+                    value={Math.round(activeTransform.rotationDeg)}
+                    onCommit={(rotationDeg) => {
+                      if (transformSession !== null) {
+                        onUpdateTransformSession((c) => ({ ...c, rotationDeg }))
+                      } else if (floatingPasteSession !== null) {
+                        onUpdateFloatingPasteSession((c) => ({ ...c, rotationDeg }))
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+            ) : null}
+
+            <div className="properties-toggle-grid">
+              <button type="button" className="mini-button" onClick={onFlipH}>
+                Flip H
+              </button>
+              <button type="button" className="mini-button" onClick={onFlipV}>
+                Flip V
+              </button>
+              <button type="button" className="mini-button" onClick={onRotate90}>
+                90°
+              </button>
+              {activeTransform !== null ? (
+                <>
+                  <button
+                    type="button"
+                    className="mini-button active"
+                    data-testid="props-transform-apply"
+                    onClick={() =>
+                      transformSession !== null
+                        ? onCommitTransformSession()
+                        : onCommitFloatingPasteSession()
+                    }
+                  >
+                    {t('common.apply')}
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="props-transform-cancel"
+                    onClick={() =>
+                      transformSession !== null
+                        ? onCancelTransformSession()
+                        : onCancelFloatingPasteSession()
+                    }
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
         <section className="sel-panel-section" aria-label={t('selectionPanel.section.clipboard')}>
           <div className="sel-panel-section-head">{t('selectionPanel.section.clipboard')}</div>
           <div className="sel-panel-clipboard-grid">
-            {onCopySelection ? (
-              <button
-                type="button"
-                className="sel-opt-btn"
-                data-testid="sel-copy"
-                disabled={!hasSelection}
-                title={`${t('ctxRail.extra.selCopyTitle')}${hintKey('edit-copy')}`}
-                aria-label={t('ctxRail.extra.selCopyTitle')}
-                onClick={onCopySelection}
-              >
-                <Icon name="copy" />
-                <span>{t('selBar.extra.copy')}</span>
-              </button>
-            ) : null}
-            {onCutSelection ? (
-              <button
-                type="button"
-                className="sel-opt-btn"
-                data-testid="sel-cut"
-                disabled={!hasSelection}
-                title={`${t('ctxRail.extra.selCutTitle')}${hintKey('edit-cut')}`}
-                aria-label={t('ctxRail.extra.selCutTitle')}
-                onClick={onCutSelection}
-              >
-                <Icon name="cut" />
-                <span>{t('selBar.extra.cut')}</span>
-              </button>
-            ) : null}
-            {onPasteSelection ? (
-              <button
-                type="button"
-                className="sel-opt-btn"
-                data-testid="sel-paste"
-                disabled={!canPasteSelection}
-                title={`${t('ctxRail.extra.selPasteTitle')}${hintKey('edit-paste')}`}
-                aria-label={t('ctxRail.extra.selPasteTitle')}
-                onClick={onPasteSelection}
-              >
-                <Icon name="paste" />
-                <span>{t('selBar.extra.paste')}</span>
-              </button>
-            ) : null}
-            {onDuplicateSelection ? (
-              <button
-                type="button"
-                className="sel-opt-btn"
-                data-testid="sel-duplicate"
-                disabled={!hasSelection}
-                title={`${t('ctxRail.extra.selDuplicateTitle')}${hintKey('edit-duplicate')}`}
-                aria-label={t('ctxRail.extra.selDuplicateTitle')}
-                onClick={onDuplicateSelection}
-              >
-                <Icon name="duplicate" />
-                <span>{t('selBar.extra.duplicate')}</span>
-              </button>
-            ) : null}
-            {onClearSelection ? (
-              <button
-                type="button"
-                className="sel-opt-btn"
-                data-testid="sel-clear"
-                disabled={!hasSelection && !floatingPasteActive}
-                title={`${t('ctxRail.extra.selClearTitle')} (Del)`}
-                aria-label={t('ctxRail.extra.selClearTitle')}
-                onClick={onClearSelection}
-              >
-                <Icon name="trash" />
-                <span>{t('selBar.extra.clear')}</span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-copy"
+              disabled={!hasSelection}
+              title={`${t('ctxRail.extra.selCopyTitle')}${hintKey('edit-copy')}`}
+              aria-label={t('ctxRail.extra.selCopyTitle')}
+              onClick={onCopySelection}
+            >
+              <Icon name="copy" />
+              <span>{t('selBar.extra.copy')}</span>
+            </button>
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-cut"
+              disabled={!hasSelection}
+              title={`${t('ctxRail.extra.selCutTitle')}${hintKey('edit-cut')}`}
+              aria-label={t('ctxRail.extra.selCutTitle')}
+              onClick={onCutSelection}
+            >
+              <Icon name="cut" />
+              <span>{t('selBar.extra.cut')}</span>
+            </button>
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-paste"
+              disabled={!canPasteSelection}
+              title={`${t('ctxRail.extra.selPasteTitle')}${hintKey('edit-paste')}`}
+              aria-label={t('ctxRail.extra.selPasteTitle')}
+              onClick={onPasteSelection}
+            >
+              <Icon name="paste" />
+              <span>{t('selBar.extra.paste')}</span>
+            </button>
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-duplicate"
+              disabled={!hasSelection}
+              title={`${t('ctxRail.extra.selDuplicateTitle')}${hintKey('edit-duplicate')}`}
+              aria-label={t('ctxRail.extra.selDuplicateTitle')}
+              onClick={onDuplicateSelection}
+            >
+              <Icon name="duplicate" />
+              <span>{t('selBar.extra.duplicate')}</span>
+            </button>
+            <button
+              type="button"
+              className="sel-opt-btn"
+              data-testid="sel-clear"
+              disabled={!hasSelection && !floatingPasteActive}
+              title={`${t('ctxRail.extra.selClearTitle')} (Del)`}
+              aria-label={t('ctxRail.extra.selClearTitle')}
+              onClick={onClearSelection}
+            >
+              <Icon name="trash" />
+              <span>{t('selBar.extra.clear')}</span>
+            </button>
           </div>
         </section>
 
@@ -630,8 +776,6 @@ export function SelectionOptionsPanel({
           </span>
         </label>
       </div>
-    </FloatingToolPanel>
+    </InspectorSection>
   )
 }
-
-export { SelectionOptionsPanel as SelectionOptionsBar }

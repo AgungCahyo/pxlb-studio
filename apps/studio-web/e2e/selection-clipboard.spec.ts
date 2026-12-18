@@ -16,6 +16,7 @@ test.describe('Selection Clipboard & Floating Paste Workflow E2E', () => {
   test('supports indexed8 Copy, Cut, Paste, Duplicate (Mod+J & buttons), FloatingPasteSession handles/nudge, and Enter/Escape/Undo', async ({
     page,
   }) => {
+    test.slow()
     await page.setViewportSize({ width: 1280, height: 800 })
     await openEditor(page)
 
@@ -157,13 +158,11 @@ test.describe('Selection Clipboard & Floating Paste Workflow E2E', () => {
       backgroundColor: '#ffffff',
     })
 
-    // Pick #e5484d and set Brush Opacity to 50% via bookmark popover
+    // Pick #e5484d and set Brush Opacity to 50% in unified PropertiesPanel
     await page.getByTestId('active-color').fill('#e5484d')
     await page.keyboard.press('Escape')
-    await page.getByTestId('brush-opacity-value').click()
-    await expect(page.getByTestId('bookmark-popover-opacity')).toBeVisible()
-    await page.getByTestId('bookmark-popover-opacity').getByRole('button', { name: '50%' }).click()
-    await page.keyboard.press('Escape')
+    await page.getByTestId('props-brush-opacity-num').fill('50')
+    await page.getByTestId('props-brush-opacity-num').press('Enter')
 
     // Paint semi-transparent pixel at (4,4)
     await clickPixel(page, 4, 4)
@@ -225,13 +224,16 @@ test.describe('Selection Clipboard & Floating Paste Workflow E2E', () => {
       await expectPixel(page, 3, 3, RED)
       await expectPixel(page, 4, 3, RED)
 
-      // Switch to selection tool & drag box selection
+      // Switch to selection tool (does not auto-cover canvas) & drag box selection
       await page.getByTestId('tool-selection').tap()
-      await expect(page.getByTestId('selection-options-panel')).toBeVisible()
+      await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
       await dragPixels(page, { x: 3, y: 3 }, { x: 4, y: 4 })
 
-      // Duplicate via selection bar -> floating paste toolbar and overlay appear without page overflow
+      // Duplicate via unified Tools bottom sheet -> floating paste toolbar and overlay appear without page overflow
+      await page.getByTestId('mobile-tab-tools').tap()
+      await expect(page.getByTestId('selection-options-panel')).toBeVisible()
       await page.getByTestId('sel-duplicate').tap()
+      await page.getByTestId('mobile-sheet-collapse').tap()
       await expect(page.getByTestId('floating-paste-overlay')).toBeVisible()
       await expect(page.getByTestId('floating-paste-toolbar')).toBeVisible()
 
@@ -263,11 +265,11 @@ test.describe('Selection Clipboard & Floating Paste Workflow E2E', () => {
       await expectPixel(page, 9, 3, RED)
       await expectPixel(page, 3, 3, RED)
 
-      // Mobile tools sheet exposes ContextActionRail clipboard actions cleanly
+      // Mobile tools sheet exposes unified SelectionInspectorContent cleanly
       await page.getByTestId('mobile-tab-tools').tap()
       await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
-      await expect(page.getByTestId('ctx-sel-copy')).toBeVisible()
-      await expect(page.getByTestId('ctx-sel-duplicate')).toBeVisible()
+      await expect(page.getByTestId('sel-copy')).toBeVisible()
+      await expect(page.getByTestId('sel-duplicate')).toBeVisible()
       const overflowWithSheet = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )

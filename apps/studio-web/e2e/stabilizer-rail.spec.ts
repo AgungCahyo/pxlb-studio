@@ -14,22 +14,21 @@ async function expectStabilizerTheme(page: Page, theme: string): Promise<void> {
   await page.getByTestId('settings-tab-appearance').click()
   await page.getByLabel('Studio theme').selectOption(theme)
   await page.getByRole('button', { name: 'Close settings' }).click()
-  await page.getByTestId('brush-stabilizer-toggle').click()
   const read = await page.evaluate(() => {
-    const popover = document.querySelector('[data-testid="brush-stabilizer-popover"]')
+    const panel = document.querySelector('[data-testid="properties-panel"]')
     const studio = document.querySelector('.studio')
-    const slider = document.querySelector('[data-testid="brush-stabilizer"]')
-    if (!(popover instanceof HTMLElement) || !(studio instanceof HTMLElement) || !(slider instanceof HTMLElement)) {
-      throw new Error('Stabilizer popover is not mounted in the studio')
+    const slider = document.querySelector('[data-testid="props-stabilizer"]')
+    if (!(panel instanceof HTMLElement) || !(studio instanceof HTMLElement) || !(slider instanceof HTMLElement)) {
+      throw new Error('Unified stabilizer control is not mounted in PropertiesPanel')
     }
-    const popoverStyle = getComputedStyle(popover)
+    const panelStyle = getComputedStyle(panel)
     const studioStyle = getComputedStyle(studio)
     const sliderStyle = getComputedStyle(slider)
     return {
-      insideStudio: popover.closest('.studio') === studio,
-      background: popoverStyle.backgroundColor,
-      text: popoverStyle.color,
-      border: popoverStyle.borderTopColor,
+      insideStudio: panel.closest('.studio') === studio,
+      background: panelStyle.backgroundColor,
+      text: panelStyle.color,
+      border: panelStyle.borderLeftColor,
       accent: sliderStyle.accentColor,
       scheme: sliderStyle.colorScheme,
       panel: studioStyle.getPropertyValue('--panel').trim(),
@@ -44,45 +43,38 @@ async function expectStabilizerTheme(page: Page, theme: string): Promise<void> {
   expect(read.border).toBe(hexToRgb(read.line))
   expect(read.accent).toBe(hexToRgb(read.accentToken))
   expect(read.scheme).toBe(theme === 'pixquare-classic' ? 'light' : 'dark')
-  await page.keyboard.press('Escape')
 }
 
-test.describe('stroke stabilizer rail control', () => {
-  test('adjusts 0, an intermediate step, and 100 without leaving the viewport', async ({ page }) => {
+test.describe('stroke stabilizer control', () => {
+  test('adjusts 0, an intermediate step, and 100 inside unified PropertiesPanel', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await openEditor(page)
-    await page.getByTestId('brush-stabilizer-toggle').click()
-    const popover = page.getByTestId('brush-stabilizer-popover')
-    const slider = page.getByTestId('brush-stabilizer')
-    await expect(popover).toBeVisible()
-    await expect(page.getByTestId('brush-stabilizer-value')).toHaveText('0%')
-    await expect(slider).toBeFocused()
+    const panel = page.getByTestId('properties-panel')
+    const slider = page.getByTestId('props-stabilizer')
+    const numInput = page.getByTestId('props-stabilizer-num')
+    await expect(panel).toBeVisible()
+    await expect(slider).toHaveValue('0')
+    await expect(numInput).toHaveValue('0')
 
+    await slider.focus()
     await page.keyboard.press('End')
     await expect(slider).toHaveValue('100')
-    await expect(page.getByTestId('brush-stabilizer-value')).toHaveText('100%')
+    await expect(numInput).toHaveValue('100')
     await page.keyboard.press('Home')
     await expect(slider).toHaveValue('0')
     await page.keyboard.press('ArrowRight')
     await expect(slider).toHaveValue('5')
     await slider.fill('35')
-    await expect(page.getByTestId('brush-stabilizer-value')).toHaveText('35%')
-    await expect(page.getByTestId('brush-stabilizer-toggle')).toContainText('35')
+    await expect(numInput).toHaveValue('35')
 
-    await page.keyboard.press('Escape')
-    await expect(popover).toBeHidden()
+    // Stabilizer persists across switches
     await page.getByTestId('tool-eraser').click()
     await page.getByTestId('tool-brush').click()
-    await expect(page.getByTestId('brush-stabilizer-toggle')).toContainText('35')
+    await expect(slider).toHaveValue('35')
 
-    await page.getByTestId('brush-stabilizer-toggle').click()
-    const box = (await popover.boundingBox())!
+    const box = (await panel.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(1280)
-    const rail = (await page.getByTestId('contextual-menu').boundingBox())!
-    const trigger = (await page.getByTestId('brush-stabilizer-toggle').boundingBox())!
-    expect(trigger.x).toBeGreaterThanOrEqual(rail.x - 1)
-    expect(trigger.x + trigger.width).toBeLessThanOrEqual(rail.x + rail.width + 1)
   })
 
   test.describe('touch', () => {
@@ -101,7 +93,7 @@ test.describe('stroke stabilizer rail control', () => {
       const after = await page.evaluate(() => document.documentElement.scrollWidth)
       expect(after).toBeLessThanOrEqual(before + 1)
 
-      const slider = page.getByTestId('brush-stabilizer')
+      const slider = page.getByTestId('props-stabilizer')
       await slider.scrollIntoViewIfNeeded()
       const sliderBox = (await slider.boundingBox())!
       await page.touchscreen.tap(sliderBox.x + sliderBox.width * 0.7, sliderBox.y + sliderBox.height / 2)
@@ -113,7 +105,7 @@ test.describe('stroke stabilizer rail control', () => {
     })
   })
 
-  test('uses the active theme tokens in the popover', async ({ page }) => {
+  test('uses the active theme tokens in the inspector', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await openEditor(page)
     await expectStabilizerTheme(page, 'pixquare-classic')
@@ -126,9 +118,7 @@ test.describe('stroke stabilizer rail control', () => {
     await openEditor(page)
     await page.getByTestId('active-color').fill('#e5484d')
     await page.keyboard.press('Escape')
-    await page.getByTestId('brush-stabilizer-toggle').click()
-    await page.getByTestId('brush-stabilizer').fill('100')
-    await page.keyboard.press('Escape')
+    await page.getByTestId('props-stabilizer').fill('100')
 
     const start = await pixelCenter(page, 4, 12)
     const end = await pixelCenter(page, 20, 12)
@@ -143,37 +133,27 @@ test.describe('stroke stabilizer rail control', () => {
   })
 })
 
-test.describe('spray density rail control', () => {
-  test('keeps the 10–100 density range in a popover', async ({ page }) => {
+test.describe('spray density inspector control', () => {
+  test('keeps the 10–100 density range inside unified PropertiesPanel', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await openEditor(page)
     await page.getByTestId('brush-mode-spray').click()
-    const toggle = page.getByTestId('spray-intensity-toggle')
-    await expect(toggle).toContainText('65')
-    await toggle.click()
-    const popover = page.getByTestId('spray-intensity-popover')
-    const slider = page.getByTestId('spray-intensity')
-    await expect(popover).toBeVisible()
-    await expect(page.getByTestId('spray-intensity-value')).toHaveText('65%')
-    await expect(slider).toBeFocused()
-    const insideStudio = await popover.evaluate((element) => element.closest('.studio') !== null)
-    expect(insideStudio).toBe(true)
+    const slider = page.getByTestId('props-spray-intensity')
+    const numInput = page.getByTestId('props-spray-intensity-num')
+    await expect(slider).toBeVisible()
+    await expect(numInput).toHaveValue('65')
 
+    await slider.focus()
     await page.keyboard.press('Home')
     await expect(slider).toHaveValue('10')
     await page.keyboard.press('End')
     await expect(slider).toHaveValue('100')
     await page.keyboard.press('ArrowLeft')
     await expect(slider).toHaveValue('99')
-    await page.keyboard.press('Escape')
-    await expect(popover).toBeHidden()
+    await expect(numInput).toHaveValue('99')
 
     await page.getByTestId('tool-eraser').click()
     await page.getByRole('button', { name: 'Spray eraser tip' }).click()
-    await expect(page.getByTestId('eraser-spray-intensity-toggle')).toContainText('99')
-    const rail = (await page.getByTestId('contextual-menu').boundingBox())!
-    const trigger = (await page.getByTestId('eraser-spray-intensity-toggle').boundingBox())!
-    expect(trigger.x).toBeGreaterThanOrEqual(rail.x - 1)
-    expect(trigger.x + trigger.width).toBeLessThanOrEqual(rail.x + rail.width + 1)
+    await expect(page.getByTestId('props-spray-intensity-num')).toHaveValue('99')
   })
 })

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { clickPixel, expectPixel, openEditor, parkToolDialog, surfaceTransform, zoomPercent } from './helpers'
+import { clickPixel, expectPixel, openEditor, surfaceTransform, zoomPercent } from './helpers'
 
 const PAPER: readonly [number, number, number, number] = [255, 255, 255, 255]
 
@@ -55,8 +55,7 @@ async function artworkInk(page: Page): Promise<number> {
 test('each resize handle changes size from its own direction', async ({ page }) => {
   await openEditor(page)
   await openText(page)
-  await placeText(page, 8, 8)
-  await parkToolDialog(page, 'Text')
+  await placeText(page, 4, 10)
   const xField = page.getByLabel('Text position X')
   const yField = page.getByLabel('Text position Y')
   const size = page.getByText(/Size \(\d+px\)/)
@@ -104,7 +103,6 @@ test('document movement stays on the same pixel at two zoom levels', async ({ pa
   await openEditor(page)
   await openText(page)
   await placeText(page, 6, 10)
-  await parkToolDialog(page, 'Text')
   const xField = page.getByLabel('Text position X')
 
   for (const preset of ['800%', '400%']) {
@@ -145,7 +143,7 @@ test('the preview leaves with the panel, the tool, and the project', async ({ pa
 
   const size = page.getByText(/Size \(\d+px\)/)
   const sizeBefore = await size.textContent()
-  const slider = page.locator('.tool-panel input[type="range"]').first()
+  const slider = page.locator('[data-testid="props-section-text"] input[type="range"]').first()
   const sliderBox = await slider.boundingBox()
   expect(sliderBox).not.toBeNull()
   await page.mouse.move(sliderBox!.x + sliderBox!.width - 8, sliderBox!.y + sliderBox!.height / 2)
@@ -192,21 +190,24 @@ test('the preview leaves with the panel, the tool, and the project', async ({ pa
   await page.getByRole('button', { name: 'Outline FX' }).click()
   await expect(page.getByRole('dialog', { name: 'Outline' })).toBeVisible()
   await expect(page.getByTestId('text-preview-status')).toBeVisible()
-  await page.getByRole('button', { name: 'Close Text' }).click()
+  await page.getByTestId('text-mode-done').click()
   await expect(page.getByTestId('text-selection')).toHaveCount(0)
   await page.getByTestId('additional-tools').click()
   await page.getByRole('button', { name: 'Text Tool' }).click()
   await expect(page.getByTestId('text-preview-status')).toBeVisible()
   await expect(text).toHaveValue('Z')
 
-  const panel = page.getByRole('dialog', { name: 'Text' })
-  const panelBox = await panel.boundingBox()
+  const propsPanel = page.getByTestId('properties-panel')
+  await expect(page.getByTestId('props-section-text')).toBeVisible()
+  await page.getByTestId('properties-dock-side').selectOption('floating')
+  const panelBox = await propsPanel.boundingBox()
   expect(panelBox).not.toBeNull()
   await page.mouse.move(panelBox!.x + 120, panelBox!.y + 12)
   await page.mouse.down()
-  await page.mouse.move(860, 160, { steps: 8 })
+  await page.mouse.move(760, 160, { steps: 8 })
   await page.mouse.up()
-  await expect.poll(async () => (await panel.boundingBox())?.x ?? 0).toBeGreaterThan(500)
+  await expect.poll(async () => (await propsPanel.boundingBox())?.x ?? 0).toBeGreaterThan(400)
+  await page.getByTestId('properties-dock-side').selectOption('right')
   await page.getByTestId('new-document').click()
   await page.getByTestId('new-name').fill('Other study')
   await page.getByTestId('new-create').click()
@@ -226,7 +227,7 @@ test('stamped text is pixels, and export keeps them without restoring the previe
   const before = await artworkInk(page)
   await page.getByRole('button', { name: 'Stamp Text onto Active Cel' }).click()
   await expect(page.getByTestId('text-preview-status')).toHaveCount(0)
-  await expect(page.getByTestId('tool-panel')).toHaveCount(0)
+  await expect(page.getByTestId('props-section-text')).toHaveCount(0)
   expect(await artworkInk(page)).toBeGreaterThan(before)
 
   const downloadPromise = page.waitForEvent('download')
@@ -272,7 +273,6 @@ test.describe('touch', () => {
   test('a touch drag moves the text selection', async ({ page }) => {
     await openEditor(page)
     await openText(page)
-    await parkToolDialog(page, 'Text')
     const xField = page.getByLabel('Text position X')
     const startX = Number(await xField.inputValue())
     const selection = page.getByTestId('text-selection')

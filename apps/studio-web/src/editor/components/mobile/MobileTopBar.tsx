@@ -80,6 +80,7 @@ export interface MobileTopBarProps {
   readonly onOpenGuidesDialog: () => void
   readonly onOpenPresetsDialog: () => void
   readonly onOpenAdditionalTool: (tab: AdditionalToolTab) => void
+  readonly onOpenTextTool: () => void
   readonly onTogglePreview: () => void
   readonly onToggleReference: () => void
   readonly onToggleSymmetry: () => void
@@ -174,6 +175,7 @@ export function MobileTopBar({
   onOpenGuidesDialog,
   onOpenPresetsDialog,
   onOpenAdditionalTool,
+  onOpenTextTool,
   onTogglePreview,
   onToggleReference,
   onToggleSymmetry,
@@ -545,7 +547,7 @@ export function MobileTopBar({
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
-                    onOpenAdditionalTool('text')
+                    onOpenTextTool()
                   }}
                 >
                   <Icon name="text" />

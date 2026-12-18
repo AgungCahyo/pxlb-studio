@@ -17,9 +17,12 @@ async function nudgeCanvas(page: Page): Promise<void> {
   await page.mouse.move(canvas!.x + canvas!.width * 0.8, canvas!.y + canvas!.height * 0.45)
 }
 
-test('floating panel controls keep focus across parent updates', async ({ page }) => {
+test('inspector and floating panel controls keep focus across parent updates', async ({ page }) => {
   await openEditor(page)
-  const panel = await openTool(page, 'Text Tool')
+  await page.getByTestId('additional-tools').click()
+  await page.getByRole('button', { name: 'Text Tool' }).click()
+  const panel = page.getByTestId('props-section-text')
+  await expect(panel).toBeVisible()
   const text = page.getByPlaceholder('Enter pixel text...')
   await text.click()
   await text.pressSequentially('Q')
@@ -48,7 +51,7 @@ test('floating panel controls keep focus across parent updates', async ({ page }
   const parked = await panel.boundingBox()
   const size = page.getByText(/Size \(\d+px\)/)
   const beforeSize = await size.textContent()
-  const slider = page.locator('.tool-panel input[type="range"]').first()
+  const slider = page.locator('[data-testid="props-section-text"] input[type="range"]').first()
   const sliderBox = await slider.boundingBox()
   expect(sliderBox).not.toBeNull()
   await page.mouse.move(sliderBox!.x + 10, sliderBox!.y + sliderBox!.height / 2)

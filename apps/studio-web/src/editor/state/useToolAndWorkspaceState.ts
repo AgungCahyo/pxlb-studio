@@ -84,7 +84,7 @@ import {
 } from '../persistence'
 import type { CustomGridOptions, IsometricGridOptions, PerspectiveGuideOptions } from '../render'
 import type { WorkspacePreferences } from '../components/SettingsModal'
-import type { WandOptions } from '../components/SelectionOptionsBar'
+import type { WandOptions } from '../model'
 import type { GestureConfig } from '../components/FloatingPanels'
 import type { AdditionalToolTab } from '../components/AdditionalToolsModal'
 import { normalizeToolPreset, type ToolPreset } from '../tools/toolPresets'
@@ -1010,9 +1010,6 @@ export function useToolAndWorkspaceState() {
         }
         return nextTool
       })
-      if (nextTool === 'selection') {
-        setSelectionPanelOpen(true)
-      }
       notify(TOOL_LABELS[nextTool])
     },
     [notify, setTool],

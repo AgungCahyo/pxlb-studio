@@ -121,7 +121,7 @@ export function TextPreviewOverlay({
       const target = event.target
       if (!(target instanceof Element)) return
       if (target.closest('.viewport') === null) return
-      if (target.closest('.text-selection, .tool-panel, .more-tools-popover') !== null) return
+      if (target.closest('.text-selection, .tool-panel, .more-tools-popover, .properties-panel, .mobile-bottom-sheet') !== null) return
       setSelected(false)
       event.stopPropagation()
       event.preventDefault()

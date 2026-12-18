@@ -14,8 +14,8 @@ async function openTool(page: Page, name: string): Promise<void> {
 
 test('each tool and the color picker keep their own positions', async ({ page }) => {
   await openEditor(page)
-  await openTool(page, 'Text Tool')
-  const panel = toolDialog(page, 'Text')
+  await openTool(page, 'Color Adjust')
+  const panel = toolDialog(page, 'Adjustment')
   await expect.poll(async () => (await panel.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(8)
   const trigger = await page.getByTestId('additional-tools').boundingBox()
   const initial = await panel.boundingBox()
@@ -41,7 +41,7 @@ test('each tool and the color picker keep their own positions', async ({ page })
   expect(outline).not.toBeNull()
   expect(Math.abs(outline!.x - parked!.x)).toBeGreaterThan(40)
 
-  await openTool(page, 'Text Tool')
+  await openTool(page, 'Color Adjust')
   const restored = await panel.boundingBox()
   expect(restored).not.toBeNull()
   expect(Math.abs(restored!.x - parked!.x)).toBeLessThan(4)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { DocumentEffect, Id, LayerNode } from '@pxlb/document'
 import { Icon } from '../icons'
 import type { MessageId } from '../locale'
@@ -8,23 +8,8 @@ import { EffectsPanel } from './EffectsPanel'
 import { FloatingToolPanel } from './FloatingToolPanel'
 import { setColorDragData } from '../colorDrag'
 import { StudioColorField } from './StudioColorField'
-import {
-  TEXT_FONT_MIN,
-  textFontMax,
-  type TextPlacement,
-  type TextPlacementHandler,
-  type TextPlacementPhase,
-} from './textPlacement'
 import { NumericInput } from '../input/NumericInput'
 import { PALETTE_PRESETS } from '../model'
-import {
-  DEFAULT_TEXT_TOOL_CONFIG,
-  TEXT_FONT_PRESETS,
-  TEXT_TOOL_BOUNDS,
-  loadPersistedTextToolConfig,
-  savePersistedTextToolConfig,
-  type PersistedTextToolConfig,
-} from '../tools/toolSystem'
 import {
   DEFAULT_COLOR_ADJUSTMENT,
   DEFAULT_LEVELS_PARAMS,
@@ -38,8 +23,6 @@ import {
   type LevelsParams,
   type OutlineConfig,
   type PostProcessEffect,
-  type TextAlignMode,
-  type TextToolParams,
 } from '../pixquareTools'
 
 export type AdditionalToolTab =
@@ -47,7 +30,6 @@ export type AdditionalToolTab =
   | 'color-adjustment'
   | 'levels'
   | 'outline'
-  | 'text'
   | 'color-helper'
   | 'anti-aliasing'
   | 'color-remap'
@@ -59,9 +41,6 @@ interface AdditionalToolsModalProps {
   readonly secondaryColor: string
   readonly paletteColors: readonly string[]
   readonly recentColors?: readonly string[]
-  readonly docWidth: number
-  readonly docHeight: number
-  readonly documentId: string
   readonly layers: readonly LayerNode[]
   readonly activeLayerId: Id
   readonly documentEffects: readonly DocumentEffect[]
@@ -69,6 +48,8 @@ interface AdditionalToolsModalProps {
   readonly levelsChannel: LevelsChannel
   readonly postProcessing: readonly PostProcessEffect[]
   readonly animationSpeedMultiplier: number
+  readonly docWidth: number
+  readonly docHeight: number
   readonly hasSelection: boolean
   readonly onChangeLevelsChannel: (ch: LevelsChannel) => void
   readonly onApplyColorReplace: (opts: {
@@ -80,9 +61,6 @@ interface AdditionalToolsModalProps {
   readonly onApplyColorAdjustment: (params: ColorAdjustmentParams, allFrames: boolean) => void
   readonly onApplyLevels: (params: LevelsParams, allFrames: boolean) => void
   readonly onApplyOutline: (config: OutlineConfig, allFrames: boolean) => void
-  readonly onApplyText: (params: TextToolParams) => void
-  readonly onTextPreview?: (params: TextToolParams | null) => void
-  readonly placementRef?: MutableRefObject<TextPlacementHandler | null>
   readonly onApplyAutoAa: (corners: readonly AaCorner[], intensity: number, allFrames: boolean) => void
   readonly onApplyColorRemap: (colors: readonly string[], targetCount: number) => void
   readonly onSelectColor: (hex: string) => void
@@ -93,9 +71,6 @@ interface AdditionalToolsModalProps {
   readonly onUpdatePostProcessing: (next: readonly PostProcessEffect[]) => void
   readonly onChangeAnimationSpeed: (multiplier: number) => void
   readonly onBakeAnimationSpeed: (multiplier: number) => void
-  readonly textToolConfig?: PersistedTextToolConfig | undefined
-  readonly onUpdateTextToolConfig?: ((patch: Partial<PersistedTextToolConfig>) => void) | undefined
-  readonly onResetTextToolConfig?: (() => void) | undefined
   readonly openTabs: readonly AdditionalToolTab[]
   readonly onActivateTab: (tab: AdditionalToolTab) => void
   readonly onCloseTab: (tab: AdditionalToolTab) => void
@@ -106,7 +81,6 @@ const TOOL_TABS: readonly { readonly id: AdditionalToolTab; readonly labelKey: M
   { id: 'color-adjustment', labelKey: 'addTools.tab.adjust' },
   { id: 'levels', labelKey: 'addTools.tab.levels' },
   { id: 'outline', labelKey: 'addTools.tab.outline' },
-  { id: 'text', labelKey: 'addTools.tab.text' },
   { id: 'color-helper', labelKey: 'addTools.tab.colorHelper' },
   { id: 'anti-aliasing', labelKey: 'addTools.extra.tabAaShort' },
   { id: 'color-remap', labelKey: 'addTools.extra.tabRemapShort' },
@@ -119,9 +93,6 @@ export function AdditionalToolsModal({
   secondaryColor,
   paletteColors,
   recentColors = [],
-  docWidth,
-  docHeight,
-  documentId,
   layers,
   activeLayerId,
   documentEffects,
@@ -129,15 +100,14 @@ export function AdditionalToolsModal({
   levelsChannel,
   postProcessing,
   animationSpeedMultiplier,
+  docWidth,
+  docHeight,
   hasSelection,
   onChangeLevelsChannel,
   onApplyColorReplace,
   onApplyColorAdjustment,
   onApplyLevels,
   onApplyOutline,
-  onApplyText,
-  onTextPreview,
-  placementRef,
   onApplyAutoAa,
   onApplyColorRemap,
   onSelectColor,
@@ -148,14 +118,12 @@ export function AdditionalToolsModal({
   onUpdatePostProcessing,
   onChangeAnimationSpeed,
   onBakeAnimationSpeed,
-  textToolConfig: externalTextToolConfig,
-  onUpdateTextToolConfig,
-  onResetTextToolConfig,
   openTabs,
   onActivateTab,
   onCloseTab,
 }: AdditionalToolsModalProps) {
   const t = useStudioText()
+  const colorDragged = useRef(false)
   // Shared scope
   const [allFrames, setAllFrames] = useState(false)
 
@@ -177,174 +145,10 @@ export function AdditionalToolsModal({
   const [ignoredColors, setIgnoredColors] = useState<string[]>([])
   const [ignoreCandidate, setIgnoreCandidate] = useState(secondaryColor)
 
-  // Text (single source of truth via externalTextToolConfig when provided)
-  const [fallbackTextCfg, setFallbackTextCfg] = useState<PersistedTextToolConfig>(() =>
-    loadPersistedTextToolConfig(),
-  )
-  const resolvedTextCfg = externalTextToolConfig ?? fallbackTextCfg
-  const updateSharedTextConfig = (patch: Partial<PersistedTextToolConfig>): void => {
-    if (onUpdateTextToolConfig !== undefined) {
-      onUpdateTextToolConfig(patch)
-      return
-    }
-    setFallbackTextCfg((curr) => {
-      const next = { ...curr, ...patch }
-      savePersistedTextToolConfig(next)
-      return next
-    })
-  }
-  const resetSharedTextConfig = (): void => {
-    if (onResetTextToolConfig !== undefined) {
-      onResetTextToolConfig()
-      return
-    }
-    setFallbackTextCfg(DEFAULT_TEXT_TOOL_CONFIG)
-    savePersistedTextToolConfig(DEFAULT_TEXT_TOOL_CONFIG)
-  }
-
-  const fontFamily = resolvedTextCfg.fontFamily
-  const fontSize = Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, resolvedTextCfg.fontSize))
-  const textAa = resolvedTextCfg.antiAlias
-  const textThreshold = resolvedTextCfg.threshold
-  const textAlign: TextAlignMode = resolvedTextCfg.align
-  const textLineSpacing = resolvedTextCfg.lineSpacing
-  const textLetterSpacing = resolvedTextCfg.letterSpacing
-
-  const [textValue, setTextValue] = useState('PIXEL')
-  const [customFonts, setCustomFonts] = useState<string[]>([])
-  const [textColor, setTextColor] = useState(activeColor)
-  const [textX, setTextX] = useState(2)
-  const [textY, setTextY] = useState(4)
-  const [textPreviewOn, setTextPreviewOn] = useState(false)
-  const [textColorActive, setTextColorActive] = useState(false)
-  const [fontImportError, setFontImportError] = useState('')
-  const fontInputRef = useRef<HTMLInputElement | null>(null)
-  const liveTextRef = useRef({ x: textX, y: textY, fontSize })
-  const colorDragged = useRef(false)
-  const textSnapRef = useRef<TextPlacement | null>(null)
-  const textUndoRef = useRef<TextPlacement[]>([])
-  const textRedoRef = useRef<TextPlacement[]>([])
-  const [boundDocumentId, setBoundDocumentId] = useState(documentId)
-  if (boundDocumentId !== documentId) {
-    setBoundDocumentId(documentId)
-    setTextPreviewOn(false)
-    setTextX((value) => Math.min(value, Math.max(0, docWidth - 1)))
-    setTextY((value) => Math.min(value, Math.max(0, docHeight - 1)))
-    textUndoRef.current = []
-    textRedoRef.current = []
-  }
-  liveTextRef.current = { x: textX, y: textY, fontSize }
-
-  const applyPlacement = (next: TextPlacement): void => {
-    setTextX(next.x)
-    setTextY(next.y)
-    updateSharedTextConfig({ fontSize: next.fontSize })
-  }
-
-  useEffect(() => {
-    if (placementRef === undefined) return
-    placementRef.current = (next, phase: TextPlacementPhase) => {
-      if (phase === 'start') {
-        textSnapRef.current = liveTextRef.current
-        return
-      }
-      applyPlacement(next)
-      if (phase !== 'end') return
-      const start = textSnapRef.current
-      textSnapRef.current = null
-      if (start === null) return
-      if (start.x === next.x && start.y === next.y && start.fontSize === next.fontSize) return
-      textUndoRef.current.push(start)
-      textRedoRef.current = []
-    }
-    return () => {
-      placementRef.current = null
-    }
-  }, [placementRef])
-
-  const textOpen = openTabs.includes('text')
   const frontTab = openTabs[openTabs.length - 1]
-
-  useEffect(() => {
-    if (frontTab !== undefined) bringFloatingSurface(frontTab)
-  }, [frontTab])
-
-  useEffect(() => {
-    if (textOpen) setTextPreviewOn(true)
-  }, [textOpen])
-
-  useEffect(() => {
-    if (!textOpen) return
-    const onKey = (event: KeyboardEvent): void => {
-      const target = event.target
-      if (target instanceof HTMLElement && target.closest('input, textarea, select') !== null) return
-      const mod = event.ctrlKey || event.metaKey
-      if (!mod) return
-      const key = event.key.toLowerCase()
-      const undo = key === 'z' && !event.shiftKey
-      const redo = key === 'y' || (key === 'z' && event.shiftKey)
-      if (!undo && !redo) return
-      if (undo && textUndoRef.current.length === 0) return
-      if (redo && textRedoRef.current.length === 0) return
-      event.preventDefault()
-      event.stopPropagation()
-      const current = liveTextRef.current
-      if (undo) {
-        const previous = textUndoRef.current.pop()
-        if (previous === undefined) return
-        textRedoRef.current.push(current)
-        applyPlacement(previous)
-      } else {
-        const next = textRedoRef.current.pop()
-        if (next === undefined) return
-        textUndoRef.current.push(current)
-        applyPlacement(next)
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [textOpen])
-
-  useEffect(() => {
-    if (!textColorActive) return
-    setTextColor(activeColor)
-  }, [activeColor, textColorActive])
-
-  useEffect(() => {
-    if (onTextPreview === undefined) return
-    if (!textOpen || !textPreviewOn) {
-      onTextPreview(null)
-      return
-    }
-    onTextPreview({
-      text: textValue,
-      fontFamily,
-      fontSize,
-      color: textColor,
-      antiAlias: textAa,
-      threshold: textThreshold,
-      x: textX,
-      y: textY,
-      align: textAlign,
-      lineSpacing: textLineSpacing,
-      letterSpacing: textLetterSpacing,
-    })
-  }, [
-    fontFamily,
-    fontSize,
-    onTextPreview,
-    textAa,
-    textAlign,
-    textColor,
-    textLetterSpacing,
-    textLineSpacing,
-    textOpen,
-    textPreviewOn,
-    textThreshold,
-    textValue,
-    textX,
-    textY,
-  ])
+  if (frontTab !== undefined) {
+    bringFloatingSurface(frontTab)
+  }
 
   // Color Helper
   const [helperMode, setHelperMode] = useState<ColorHarmonyMode>('hsl-ramp')
@@ -919,296 +723,6 @@ export function AdditionalToolsModal({
               >
                 {t('addTools.outline.apply')}
               </button>
-            </div>
-          ) : null}
-
-          {tab === 'text' ? (
-            <div className="settings-group">
-              <label className="select-row">
-                <span>{t('addTools.text.label')}</span>
-                <input
-                  type="text"
-                  value={textValue}
-                  onChange={(e) => setTextValue(e.target.value)}
-                  placeholder={t('addTools.extra.textPlaceholder')}
-                />
-              </label>
-              <label className="select-row">
-                <span>{t('addTools.text.font')}</span>
-                <div className="color-chip-row">
-                  <select
-                    data-testid="text-font-select"
-                    value={fontFamily}
-                    onChange={(e) => updateSharedTextConfig({ fontFamily: e.target.value })}
-                  >
-                    {TEXT_FONT_PRESETS.map((preset) => (
-                      <option key={preset} value={preset}>
-                        {preset === 'monospace'
-                          ? t('addTools.text.fontMono')
-                          : preset === 'sans-serif'
-                            ? t('addTools.text.fontSans')
-                            : preset === 'serif'
-                              ? t('addTools.text.fontSerif')
-                              : preset}
-                      </option>
-                    ))}
-                    {customFonts.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
-                  <button type="button" className="button" onClick={() => fontInputRef.current?.click()}>
-                    {t('addTools.text.addFont')}
-                  </button>
-                  <input
-                    ref={fontInputRef}
-                    data-testid="text-font-upload"
-                    type="file"
-                    accept=".ttf,.otf,.woff,.woff2"
-                    className="hidden-input"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      if (!file) return
-                      const fontName = file.name.replace(/\.[^.]+$/, '')
-                      void file
-                        .arrayBuffer()
-                        .then((buf) => {
-                          const face = new FontFace(fontName, buf)
-                          return face.load().then((loaded) => {
-                            document.fonts.add(loaded)
-                            setCustomFonts((prev) => (prev.includes(fontName) ? prev : [...prev, fontName]))
-                            updateSharedTextConfig({ fontFamily: fontName })
-                            setFontImportError('')
-                          })
-                        })
-                        .catch(() => {
-                          setFontImportError(t('addTools.extra.fontLoadError'))
-                        })
-                      e.target.value = ''
-                    }}
-                  />
-                </div>
-              </label>
-              <label className="select-row">
-                <span>{t('addTools.text.size', { px: fontSize })}</span>
-                <div className="slider-num-pair">
-                  <input
-                    type="range"
-                    min={TEXT_FONT_MIN}
-                    max={textFontMax(docHeight)}
-                    value={fontSize}
-                    onChange={(e) => updateSharedTextConfig({ fontSize: Number(e.target.value) })}
-                  />
-                  <NumericInput
-                    data-testid="text-font-size-num"
-                    aria-label={t('addTools.text.size', { px: fontSize })}
-                    min={TEXT_FONT_MIN}
-                    max={textFontMax(docHeight)}
-                    defaultValue={Math.min(textFontMax(docHeight), DEFAULT_TEXT_TOOL_CONFIG.fontSize)}
-                    commitOnValidChange
-                    value={fontSize}
-                    onCommit={(val) => updateSharedTextConfig({ fontSize: val })}
-                  />
-                </div>
-              </label>
-              <label className="select-row">
-                <span>{t('addTools.text.pos')}</span>
-                <div className="layer-props-pair">
-                  <NumericInput
-                    min={0}
-                    max={Math.max(0, docWidth - 1)}
-                    aria-label={t('addTools.text.posXAria')}
-                    value={textX}
-                    onCommit={(value) => {
-                      const current = liveTextRef.current
-                      if (current.x === value) return
-                      textUndoRef.current.push(current)
-                      textRedoRef.current = []
-                      setTextX(value)
-                    }}
-                  />
-                  <NumericInput
-                    min={0}
-                    max={Math.max(0, docHeight - 1)}
-                    aria-label={t('addTools.text.posYAria')}
-                    value={textY}
-                    onCommit={(value) => {
-                      const current = liveTextRef.current
-                      if (current.y === value) return
-                      textUndoRef.current.push(current)
-                      textRedoRef.current = []
-                      setTextY(value)
-                    }}
-                  />
-                </div>
-              </label>
-              <label className="select-row">
-                <span>{t('addTools.text.color')}</span>
-                <StudioColorField
-                  label={t('addTools.text.colorAria')}
-                  value={textColor}
-                  paletteColors={paletteColors}
-                  onChange={setTextColor}
-                  onOpenChange={setTextColorActive}
-                />
-              </label>
-              {fontImportError !== '' ? (
-                <p className="text-font-error" data-testid="text-font-error">
-                  {fontImportError}
-                </p>
-              ) : null}
-              <div className="select-row">
-                <span>{t('addTools.text.align')}</span>
-                <div className="segment-row" role="group" aria-label={t('addTools.text.align')}>
-                  {(
-                    [
-                      ['left', 'addTools.text.alignLeft'],
-                      ['center', 'addTools.text.alignCenter'],
-                      ['right', 'addTools.text.alignRight'],
-                    ] as const
-                  ).map(([alignMode, labelKey]) => (
-                    <button
-                      key={alignMode}
-                      type="button"
-                      className={textAlign === alignMode ? 'active' : ''}
-                      data-testid={`text-align-${alignMode}`}
-                      aria-pressed={textAlign === alignMode}
-                      onClick={() => updateSharedTextConfig({ align: alignMode })}
-                    >
-                      {t(labelKey)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <label className="select-row">
-                <span>{t('addTools.text.lineSpacing')} ({textLineSpacing}px)</span>
-                <div className="slider-num-pair">
-                  <input
-                    type="range"
-                    data-testid="text-line-spacing"
-                    min={TEXT_TOOL_BOUNDS.lineSpacing.min}
-                    max={TEXT_TOOL_BOUNDS.lineSpacing.max}
-                    step={1}
-                    value={textLineSpacing}
-                    onChange={(e) => updateSharedTextConfig({ lineSpacing: Number(e.target.value) })}
-                  />
-                  <NumericInput
-                    data-testid="text-line-spacing-num"
-                    aria-label={t('addTools.text.lineSpacing')}
-                    min={TEXT_TOOL_BOUNDS.lineSpacing.min}
-                    max={TEXT_TOOL_BOUNDS.lineSpacing.max}
-                    defaultValue={DEFAULT_TEXT_TOOL_CONFIG.lineSpacing}
-                    commitOnValidChange
-                    value={textLineSpacing}
-                    onCommit={(val) => updateSharedTextConfig({ lineSpacing: val })}
-                  />
-                </div>
-              </label>
-              <label className="select-row">
-                <span>{t('addTools.text.letterSpacing')} ({textLetterSpacing}px)</span>
-                <div className="slider-num-pair">
-                  <input
-                    type="range"
-                    data-testid="text-letter-spacing"
-                    min={TEXT_TOOL_BOUNDS.letterSpacing.min}
-                    max={TEXT_TOOL_BOUNDS.letterSpacing.max}
-                    step={1}
-                    value={textLetterSpacing}
-                    onChange={(e) => updateSharedTextConfig({ letterSpacing: Number(e.target.value) })}
-                  />
-                  <NumericInput
-                    data-testid="text-letter-spacing-num"
-                    aria-label={t('addTools.text.letterSpacing')}
-                    min={TEXT_TOOL_BOUNDS.letterSpacing.min}
-                    max={TEXT_TOOL_BOUNDS.letterSpacing.max}
-                    defaultValue={DEFAULT_TEXT_TOOL_CONFIG.letterSpacing}
-                    commitOnValidChange
-                    value={textLetterSpacing}
-                    onCommit={(val) => updateSharedTextConfig({ letterSpacing: val })}
-                  />
-                </div>
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  data-testid="text-preview-toggle"
-                  checked={textPreviewOn}
-                  onChange={(e) => setTextPreviewOn(e.target.checked)}
-                />
-                <span>{t('addTools.text.preview')}</span>
-              </label>
-              <details className="tool-fold">
-                <summary>{t('addTools.text.rendering')}</summary>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    data-testid="text-aa-toggle"
-                    checked={textAa}
-                    onChange={(e) => updateSharedTextConfig({ antiAlias: e.target.checked })}
-                  />
-                  <span>{t('addTools.text.aa')}</span>
-                </label>
-                {!textAa ? (
-                  <label className="select-row">
-                    <span>{t('addTools.text.alphaThresh')} ({textThreshold})</span>
-                    <div className="slider-num-pair">
-                      <input
-                        type="range"
-                        data-testid="text-alpha-threshold"
-                        min={TEXT_TOOL_BOUNDS.threshold.min}
-                        max={TEXT_TOOL_BOUNDS.threshold.max}
-                        value={textThreshold}
-                        onChange={(e) => updateSharedTextConfig({ threshold: Number(e.target.value) })}
-                      />
-                      <NumericInput
-                        data-testid="text-alpha-threshold-num"
-                        aria-label={t('addTools.text.alphaThresh')}
-                        min={TEXT_TOOL_BOUNDS.threshold.min}
-                        max={TEXT_TOOL_BOUNDS.threshold.max}
-                        defaultValue={DEFAULT_TEXT_TOOL_CONFIG.threshold}
-                        commitOnValidChange
-                        value={textThreshold}
-                        onCommit={(val) => updateSharedTextConfig({ threshold: val })}
-                      />
-                    </div>
-                  </label>
-                ) : null}
-              </details>
-              <p className="panel-note">
-                {t('addTools.extra.textPreviewNote')}
-              </p>
-              <div className="settings-inline-actions">
-                <button
-                  type="button"
-                  className="button button-subtle"
-                  data-testid="text-reset-defaults"
-                  onClick={resetSharedTextConfig}
-                >
-                  {t('addTools.text.resetDefaults')}
-                </button>
-                <button
-                  type="button"
-                  className="button button-accent"
-                  onClick={() =>
-                    onApplyText({
-                      text: textValue,
-                      fontFamily,
-                      fontSize,
-                      color: textColor,
-                      antiAlias: textAa,
-                      threshold: textThreshold,
-                      x: textX,
-                      y: textY,
-                      align: textAlign,
-                      lineSpacing: textLineSpacing,
-                      letterSpacing: textLetterSpacing,
-                    })
-                  }
-                >
-                  {t('addTools.text.stampBtn')}
-                </button>
-              </div>
             </div>
           ) : null}
 

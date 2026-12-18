@@ -105,6 +105,8 @@ export type IconName =
   | 'light-streak'
   | 'light-trail'
   | 'neon-pen'
+  | 'gradient-linear'
+  | 'gradient-radial'
 
 function px(x: number, y: number, w = 1, h = 1): ReactElement {
   return <rect key={`${x}-${y}-${w}-${h}`} x={x} y={y} width={w} height={h} />
@@ -506,6 +508,35 @@ const PIXEL_ICONS: Record<IconName, ReactElement[]> = {
     px(2, 12, 2, 2),
     px(3, 3, 2, 1),
     px(11, 11, 2, 1),
+  ],
+  'gradient-linear': [
+    px(2, 2, 12, 1),
+    px(2, 13, 12, 1),
+    px(2, 3, 1, 10),
+    px(13, 3, 1, 10),
+    px(3, 3, 3, 10),
+    px(7, 3, 1, 2),
+    px(7, 7, 1, 2),
+    px(7, 11, 1, 2),
+    px(9, 4, 1, 2),
+    px(9, 8, 1, 2),
+    px(11, 6, 1, 2),
+    px(11, 10, 1, 2),
+  ],
+  'gradient-radial': [
+    px(6, 6, 4, 4),
+    px(5, 4, 6, 1),
+    px(5, 11, 6, 1),
+    px(4, 5, 1, 6),
+    px(11, 5, 1, 6),
+    px(5, 2, 2, 1),
+    px(9, 2, 2, 1),
+    px(5, 13, 2, 1),
+    px(9, 13, 2, 1),
+    px(2, 5, 1, 2),
+    px(2, 9, 1, 2),
+    px(13, 5, 1, 2),
+    px(13, 9, 1, 2),
   ],
 }
 

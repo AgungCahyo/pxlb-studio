@@ -531,7 +531,7 @@ test.describe('M2.1 editor enhancements', () => {
 
     await page.keyboard.press(']')
     await page.keyboard.press(']')
-    await expect(page.getByTestId('brush-size-value')).toHaveText('3px')
+    await expect(page.getByTestId('props-brush-size-num')).toHaveValue('3')
 
     await clickPixel(page, 10, 10)
     await expectPixel(page, 9, 9, RED)
@@ -557,9 +557,9 @@ test.describe('M2.1 editor enhancements', () => {
     await expectPixel(page, 5, 5, RED)
 
     // Changing brush opacity must NOT alter existing pixels or active layer opacity
-    const slider = page.getByTestId('brush-opacity')
+    const slider = page.getByTestId('props-brush-opacity')
     await slider.fill('50')
-    await expect(page.getByTestId('brush-opacity-value')).toHaveText('50%')
+    await expect(page.getByTestId('props-brush-opacity-num')).toHaveValue('50')
     await expectPixel(page, 5, 5, RED)
 
     // New stroke at 50% brush opacity blends red with paper white instead of solid RED
@@ -588,8 +588,8 @@ test.describe('M2.1 editor enhancements', () => {
 
     // Changing layer opacity to 0% hides Layer 2 pixels without changing brush opacity
     await layerOpacitySlider.fill('0')
-    await page.getByRole('button', { name: 'Close properties' }).click()
-    await expect(page.getByTestId('brush-opacity-value')).toHaveText('50%')
+    await page.getByTestId('layer-properties-modal').getByRole('button', { name: 'Close properties', exact: true }).click()
+    await expect(page.getByTestId('props-brush-opacity-num')).toHaveValue('50')
     await expectPixel(page, 5, 5, PAPER)
     await expectPixel(page, 6, 5, PAPER)
 
@@ -940,18 +940,18 @@ test.describe('expectation interface shell', () => {
     // Select Spray with Opacity brush mode and increase brush size + spray intensity
     await page.getByTestId('brush-mode-spray-opacity').click()
     await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
-    await expect(page.getByTestId('spray-mode')).toHaveText('SprAlpha')
-    await page.getByTestId('spray-intensity-toggle').click()
-    await page.getByTestId('spray-intensity').fill('75')
-    await page.keyboard.press('Escape')
-    await page.getByTestId('brush-size').fill('9')
+    await expect(page.getByTestId('props-spray-mode-opacity')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('props-spray-intensity-num').fill('75')
+    await page.getByTestId('props-spray-intensity-num').press('Enter')
+    await page.getByTestId('props-brush-size-num').fill('9')
+    await page.getByTestId('props-brush-size-num').press('Enter')
 
-    // Toggle SprAlpha <-> SprSize stays synchronized with brush mode buttons
-    await page.getByTestId('spray-mode').click()
-    await expect(page.getByTestId('spray-mode')).toHaveText('SprSize')
+    // Toggle Size <-> Opacity in PropertiesPanel stays synchronized with brush mode buttons
+    await page.getByTestId('props-spray-mode-size').click()
+    await expect(page.getByTestId('props-spray-mode-size')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('brush-mode-spray')).toHaveClass(/active/)
-    await page.getByTestId('spray-mode').click()
-    await expect(page.getByTestId('spray-mode')).toHaveText('SprAlpha')
+    await page.getByTestId('props-spray-mode-opacity').click()
+    await expect(page.getByTestId('props-spray-mode-opacity')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
 
     // Stamp spray with opacity at center (16, 16)
@@ -992,10 +992,10 @@ test.describe('expectation interface shell', () => {
 
     await page.getByTestId('brush-mode-spray-opacity').click()
     await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
-    await page.getByTestId('spray-intensity-toggle').click()
-    await page.getByTestId('spray-intensity').fill('85')
-    await page.keyboard.press('Escape')
-    await page.getByTestId('brush-size').fill('7')
+    await page.getByTestId('props-spray-intensity-num').fill('85')
+    await page.getByTestId('props-spray-intensity-num').press('Enter')
+    await page.getByTestId('props-brush-size-num').fill('7')
+    await page.getByTestId('props-brush-size-num').press('Enter')
 
     const strokes = [
       { hex: '#e5484d', from: { x: 4, y: 6 }, to: { x: 10, y: 6 } },
@@ -1058,15 +1058,15 @@ test.describe('expectation interface shell', () => {
     await page.keyboard.press('Escape')
 
     // Rectangle mode shows Corner Radius slider; Ellipse mode hides it; Polygon mode shows it
-    await expect(page.getByTestId('shape-corner-radius')).toBeVisible()
+    await expect(page.getByTestId('props-corner-radius')).toBeVisible()
     await page.getByTestId('shape-mode-ellipse-outline').click()
-    await expect(page.getByTestId('shape-corner-radius')).toHaveCount(0)
+    await expect(page.getByTestId('props-corner-radius')).toHaveCount(0)
     await page.getByTestId('shape-mode-polygon-outline').click()
-    await expect(page.getByTestId('shape-corner-radius')).toBeVisible()
+    await expect(page.getByTestId('props-corner-radius')).toBeVisible()
 
     // Switch back to Rect outline with Corner Radius = 3 and draw from (4,4) to (13,13)
     await page.getByTestId('shape-mode-rect-outline').click()
-    await page.getByTestId('shape-corner-radius').fill('3')
+    await page.getByTestId('props-corner-radius').fill('3')
     await dragPixels(page, { x: 4, y: 4 }, { x: 13, y: 13 })
 
     // Sharp bounding-box corners stay Paper white while straight edge midpoints are RED

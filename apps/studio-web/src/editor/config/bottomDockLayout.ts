@@ -175,7 +175,7 @@ export function createDefaultWorkspaceProfile(
       palette: !is3d,
       timeline: !is3d,
       reference: false,
-      properties: false,
+      properties: !is3d,
     },
     collapsedPanels: {
       gesture: false,

@@ -169,7 +169,7 @@ test('text preview pixels match stamped canvas pixels across indexed8 and rgba8 
   await page.getByTestId('additional-tools').click()
   await page.getByRole('button', { name: 'Text Tool' }).click()
   await page.getByPlaceholder('Enter pixel text...').fill('AB')
-  await page.locator('.tool-panel details.tool-fold summary').click()
+  await page.locator('[data-testid="props-section-text"] details.tool-fold summary').click()
   await page.getByRole('checkbox', { name: 'Anti-aliasing' }).check()
 
   // Wait until preview repaints with anti-aliased semi-transparent edge pixels (0 < a < 255)
