@@ -3,3 +3,42 @@
     stroke-dashoffset: -16;
   }
 }
+
+@keyframes tool-select-pop {
+  0% {
+    transform: scale(0.91);
+  }
+  48% {
+    transform: scale(1.065);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes tool-icon-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  52% {
+    transform: scale(1.13);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes tool-select-highlight {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.88);
+  }
+  55% {
+    opacity: 0.6;
+    transform: scale(1.09);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}

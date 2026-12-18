@@ -2,4 +2,29 @@
   .selection-svg-outline path.selection-ants-fg {
     animation: none;
   }
+
+  .toolbox .tool-button,
+  .toolbox .tool-button.active,
+  .mobile-toolstrip .tool-button,
+  .mobile-toolstrip .tool-button.active,
+  .toolbox .tool-button::after,
+  .toolbox .tool-button.active::after,
+  .mobile-toolstrip .tool-button::after,
+  .mobile-toolstrip .tool-button.active::after,
+  .toolbox .tool-button .icon,
+  .toolbox .tool-button.active .icon,
+  .mobile-toolstrip .tool-button .icon,
+  .mobile-toolstrip .tool-button.active .icon,
+  .workspace.workspace-mobile .mobile-overflow-tool-btn,
+  .workspace.workspace-mobile .mobile-overflow-tool-btn.active {
+    animation: none;
+    transition: none;
+  }
+
+  .toolbox .tool-button:hover:not(:disabled):not(.active),
+  .toolbox .tool-button:active:not(:disabled),
+  .mobile-toolstrip .tool-button:active:not(:disabled),
+  .workspace.workspace-mobile .mobile-overflow-tool-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
