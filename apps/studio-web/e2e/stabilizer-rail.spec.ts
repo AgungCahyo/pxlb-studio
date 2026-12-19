@@ -137,7 +137,7 @@ test.describe('spray density inspector control', () => {
   test('keeps the 10–100 density range inside unified PropertiesPanel', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await openEditor(page)
-    await page.getByTestId('brush-mode-spray').click()
+    await page.getByTestId('props-brush-mode').selectOption('spray')
     const slider = page.getByTestId('props-spray-intensity')
     const numInput = page.getByTestId('props-spray-intensity-num')
     await expect(slider).toBeVisible()
@@ -153,7 +153,8 @@ test.describe('spray density inspector control', () => {
     await expect(numInput).toHaveValue('99')
 
     await page.getByTestId('tool-eraser').click()
-    await page.getByRole('button', { name: 'Spray eraser tip' }).click()
+    await expect(page.getByTestId('eraser-mode-spray')).toHaveCount(0)
+    await page.getByTestId('props-brush-mode').selectOption('spray')
     await expect(page.getByTestId('props-spray-intensity-num')).toHaveValue('99')
   })
 })

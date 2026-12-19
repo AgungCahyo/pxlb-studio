@@ -236,8 +236,15 @@ test.describe('compact adaptive workspace redesign', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await openEditor(page)
 
-    // Tool-specific context controls swap cleanly without dead buttons
+    // With PropertiesPanel open, duplicated tool-variant controls hide from ContextActionRail
     await page.getByTestId('tool-brush').click()
+    await expect(page.getByTestId('props-brush-mode')).toBeVisible()
+    await expect(page.getByTestId('brush-mode-square')).toHaveCount(0)
+    await expect(page.getByTestId('brush-mode-more-btn')).toHaveCount(0)
+
+    // Closing PropertiesPanel restores rail tool variants and secondary brush tip popover
+    await page.getByTestId('rail-toggle-properties').click()
+    await expect(page.getByTestId('properties-panel')).toHaveCount(0)
     await expect(page.getByTestId('brush-mode-square')).toBeVisible()
     await expect(page.getByTestId('brush-mode-more-btn')).toBeVisible()
     await expect(page.getByTestId('shape-mode-rect-outline')).toHaveCount(0)
@@ -254,6 +261,10 @@ test.describe('compact adaptive workspace redesign', () => {
     await expect(page.getByTestId('shape-mode-rect-outline')).toBeVisible()
     await expect(page.getByTestId('brush-mode-square')).toHaveCount(0)
 
+    // Reopen PropertiesPanel and confirm tool switch continues working
+    await page.getByTestId('rail-toggle-properties').click()
+    await expect(page.getByTestId('properties-panel')).toBeVisible()
+    await expect(page.getByTestId('shape-mode-rect-outline')).toHaveCount(0)
     await page.getByTestId('tool-brush').click()
     await page.getByTestId('active-color').fill('#e5484d')
     await page.keyboard.press('Escape')

@@ -5,6 +5,7 @@
 @import './styles/02-layout/shell.css';
 @import './styles/04-editor/top-hud.css';
 @import './styles/03-components/hud-popovers.css';
+@import './styles/03-components/slider-popovers.css';
 @import './styles/03-components/disclosure-and-inspector.css';
 @import './styles/04-editor/rails-and-viewport.css';
 @import './styles/04-editor/floating-panels.css';

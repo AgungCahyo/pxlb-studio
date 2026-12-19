@@ -88,6 +88,8 @@ export interface ContextRailVisibilityInput {
   readonly canPasteSelection: boolean
   readonly hasPanControls: boolean
   readonly hasEffectsPanel: boolean
+  readonly propertiesOpen?: boolean | undefined
+  readonly propertiesCollapsed?: boolean | undefined
 }
 
 export interface ContextRailVisibility {
@@ -126,14 +128,15 @@ export function resolveContextRailSections(
       showCanvasUtilityGroup: true,
     }
   }
+  const hideDuplicatedVariants = Boolean(input.propertiesOpen && !input.propertiesCollapsed)
   return {
-    showShapeVariants: input.tool === 'rect',
-    showLineVariants: input.tool === 'line',
-    showLiquifyVariants: input.tool === 'liquify',
-    showBrushVariants: input.tool === 'brush',
-    showEraserVariants: input.tool === 'eraser',
-    showFillVariants: input.tool === 'fill',
-    showEyedropperActions: input.tool === 'eyedropper',
+    showShapeVariants: input.tool === 'rect' && !hideDuplicatedVariants,
+    showLineVariants: input.tool === 'line' && !hideDuplicatedVariants,
+    showLiquifyVariants: input.tool === 'liquify' && !hideDuplicatedVariants,
+    showBrushVariants: input.tool === 'brush' && !hideDuplicatedVariants,
+    showEraserVariants: input.tool === 'eraser' && !hideDuplicatedVariants,
+    showFillVariants: input.tool === 'fill' && !hideDuplicatedVariants,
+    showEyedropperActions: input.tool === 'eyedropper' && !hideDuplicatedVariants,
     showPanActions: input.tool === 'pan' && input.hasPanControls,
     showMoveActions: input.tool === 'move',
     showSelectionTools: input.tool === 'selection',
@@ -188,6 +191,7 @@ export interface ContextActionRailProps {
   readonly onZoomToPercent?: ((pct: number) => void) | undefined
   readonly onResetCanvasRotation?: (() => void) | undefined
   readonly propertiesOpen?: boolean | undefined
+  readonly propertiesCollapsed?: boolean | undefined
   readonly onTogglePropertiesPanel?: (() => void) | undefined
   readonly layout?: 'rail' | 'sheet' | undefined
 }
@@ -233,6 +237,7 @@ export function ContextActionRail({
   onZoomToPercent,
   onResetCanvasRotation,
   propertiesOpen = false,
+  propertiesCollapsed = false,
   onTogglePropertiesPanel,
   layout = 'rail',
 }: ContextActionRailProps) {
@@ -242,9 +247,20 @@ export function ContextActionRail({
   const tipsBtnRef = useRef<HTMLButtonElement>(null)
   const tipsPopoverRef = useRef<HTMLDivElement>(null)
 
+  const sections = resolveContextRailSections({
+    tool,
+    textEditingOpen,
+    hasSelection: selection !== null,
+    canPasteSelection,
+    hasPanControls: Boolean(onZoomToPercent || onResetCanvasRotation),
+    hasEffectsPanel: Boolean(onOpenEffectsPanel),
+    propertiesOpen: layout === 'rail' && propertiesOpen,
+    propertiesCollapsed,
+  })
+
   useEffect(() => {
     setTipsOpen(false)
-  }, [tool, textEditingOpen])
+  }, [tool, textEditingOpen, sections.showBrushVariants])
 
   useEffect(() => {
     if (!tipsOpen || layout === 'sheet') return
@@ -286,15 +302,6 @@ export function ContextActionRail({
     const b = resolvedShortcuts[id]
     return b ? ` (${formatShortcutForDisplay(b)})` : ''
   }
-
-  const sections = resolveContextRailSections({
-    tool,
-    textEditingOpen,
-    hasSelection: selection !== null,
-    canPasteSelection,
-    hasPanControls: Boolean(onZoomToPercent || onResetCanvasRotation),
-    hasEffectsPanel: Boolean(onOpenEffectsPanel),
-  })
 
   const togglePixelPerfect = () => {
     onUpdatePrefs((p) => {

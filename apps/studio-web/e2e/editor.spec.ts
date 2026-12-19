@@ -938,21 +938,22 @@ test.describe('expectation interface shell', () => {
     await page.keyboard.press('Escape')
 
     // Select Spray with Opacity brush mode and increase brush size + spray intensity
-    await page.getByTestId('brush-mode-spray-opacity').click()
-    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveCount(0)
+    await page.getByTestId('props-brush-mode').selectOption('spray-opacity')
+    await expect(page.getByTestId('props-brush-mode')).toHaveValue('spray-opacity')
     await expect(page.getByTestId('props-spray-mode-opacity')).toHaveAttribute('aria-pressed', 'true')
     await page.getByTestId('props-spray-intensity-num').fill('75')
     await page.getByTestId('props-spray-intensity-num').press('Enter')
     await page.getByTestId('props-brush-size-num').fill('9')
     await page.getByTestId('props-brush-size-num').press('Enter')
 
-    // Toggle Size <-> Opacity in PropertiesPanel stays synchronized with brush mode buttons
+    // Toggle Size <-> Opacity in PropertiesPanel stays synchronized with brush mode select
     await page.getByTestId('props-spray-mode-size').click()
     await expect(page.getByTestId('props-spray-mode-size')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('brush-mode-spray')).toHaveClass(/active/)
+    await expect(page.getByTestId('props-brush-mode')).toHaveValue('spray')
     await page.getByTestId('props-spray-mode-opacity').click()
     await expect(page.getByTestId('props-spray-mode-opacity')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+    await expect(page.getByTestId('props-brush-mode')).toHaveValue('spray-opacity')
 
     // Stamp spray with opacity at center (16, 16)
     await clickPixel(page, 16, 16)
@@ -990,8 +991,8 @@ test.describe('expectation interface shell', () => {
   test('DRW-BRS-003: sequential multi-color spray with opacity strokes preserve each selected color without hue drift', async ({ page }) => {
     await openEditor(page)
 
-    await page.getByTestId('brush-mode-spray-opacity').click()
-    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+    await page.getByTestId('props-brush-mode').selectOption('spray-opacity')
+    await expect(page.getByTestId('props-brush-mode')).toHaveValue('spray-opacity')
     await page.getByTestId('props-spray-intensity-num').fill('85')
     await page.getByTestId('props-spray-intensity-num').press('Enter')
     await page.getByTestId('props-brush-size-num').fill('7')
@@ -1059,13 +1060,14 @@ test.describe('expectation interface shell', () => {
 
     // Rectangle mode shows Corner Radius slider; Ellipse mode hides it; Polygon mode shows it
     await expect(page.getByTestId('props-corner-radius')).toBeVisible()
-    await page.getByTestId('shape-mode-ellipse-outline').click()
+    await expect(page.getByTestId('shape-mode-ellipse-outline')).toHaveCount(0)
+    await page.getByTestId('props-shape-mode').selectOption('ellipse-outline')
     await expect(page.getByTestId('props-corner-radius')).toHaveCount(0)
-    await page.getByTestId('shape-mode-polygon-outline').click()
+    await page.getByTestId('props-shape-mode').selectOption('polygon-outline')
     await expect(page.getByTestId('props-corner-radius')).toBeVisible()
 
     // Switch back to Rect outline with Corner Radius = 3 and draw from (4,4) to (13,13)
-    await page.getByTestId('shape-mode-rect-outline').click()
+    await page.getByTestId('props-shape-mode').selectOption('rect-outline')
     await page.getByTestId('props-corner-radius').fill('3')
     await dragPixels(page, { x: 4, y: 4 }, { x: 13, y: 13 })
 

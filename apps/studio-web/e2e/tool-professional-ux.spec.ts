@@ -136,13 +136,14 @@ test.describe('Professional Tool UX, Controls & Persistence', () => {
     await expect(page.getByTestId('viewport')).toHaveClass(/space-pan-ready/)
     await page.keyboard.up('Space')
 
-    // Eyedropper tool: toggle Composite vs Current Layer sampling & Auto-Return
+    // Eyedropper tool: toggle Composite vs Current Layer sampling via PropertiesPanel while open
     await page.getByTestId('tool-eyedropper').click()
-    const sourceBtn = page.getByTestId('eyedropper-sampling-mode')
-    await expect(sourceBtn).toBeVisible()
-    await expect(sourceBtn).toHaveAttribute('aria-pressed', 'false')
-    await sourceBtn.click()
-    await expect(sourceBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('eyedropper-sampling-mode')).toHaveCount(0)
+    const layerSamplingBtn = page.getByTestId('props-eyedropper-layer')
+    await expect(layerSamplingBtn).toBeVisible()
+    await expect(layerSamplingBtn).toHaveAttribute('aria-pressed', 'false')
+    await layerSamplingBtn.click()
+    await expect(layerSamplingBtn).toHaveAttribute('aria-pressed', 'true')
 
     // Add an empty layer above and sample where lower layer has red (8,8): in Current Layer mode,
     // empty upper layer must NOT overwrite active color (#2f6fed) with lower layer's red

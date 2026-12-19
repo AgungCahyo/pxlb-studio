@@ -116,4 +116,130 @@ describe('ContextActionRail variant & responsibility resolution', () => {
       showCanvasUtilityGroup: true,
     })
   })
+
+  it('hides only duplicated tool variants when PropertiesPanel is open and expanded', () => {
+    const duplicatedTools = ['brush', 'eraser', 'rect', 'fill', 'liquify', 'eyedropper', 'line'] as const
+    for (const tool of duplicatedTools) {
+      expect(
+        resolveContextRailSections({
+          tool,
+          textEditingOpen: false,
+          hasSelection: true,
+          canPasteSelection: true,
+          hasPanControls: true,
+          hasEffectsPanel: true,
+          propertiesOpen: true,
+          propertiesCollapsed: false,
+        }),
+      ).toEqual({
+        showShapeVariants: false,
+        showLineVariants: false,
+        showLiquifyVariants: false,
+        showBrushVariants: false,
+        showEraserVariants: false,
+        showFillVariants: false,
+        showEyedropperActions: false,
+        showPanActions: false,
+        showMoveActions: false,
+        showSelectionTools: false,
+        showSelectionActions: true,
+        showLightingActions: false,
+        showCanvasUtilityGroup: true,
+      })
+    }
+
+    // Unique contextual actions stay visible when PropertiesPanel is open
+    expect(
+      resolveContextRailSections({
+        tool: 'move',
+        textEditingOpen: false,
+        hasSelection: false,
+        canPasteSelection: false,
+        hasPanControls: true,
+        hasEffectsPanel: true,
+        propertiesOpen: true,
+        propertiesCollapsed: false,
+      }),
+    ).toMatchObject({
+      showMoveActions: true,
+      showCanvasUtilityGroup: true,
+    })
+
+    expect(
+      resolveContextRailSections({
+        tool: 'pan',
+        textEditingOpen: false,
+        hasSelection: false,
+        canPasteSelection: false,
+        hasPanControls: true,
+        hasEffectsPanel: true,
+        propertiesOpen: true,
+        propertiesCollapsed: false,
+      }),
+    ).toMatchObject({
+      showPanActions: true,
+      showCanvasUtilityGroup: true,
+    })
+
+    expect(
+      resolveContextRailSections({
+        tool: 'selection',
+        textEditingOpen: false,
+        hasSelection: true,
+        canPasteSelection: true,
+        hasPanControls: true,
+        hasEffectsPanel: true,
+        propertiesOpen: true,
+        propertiesCollapsed: false,
+      }),
+    ).toMatchObject({
+      showSelectionTools: true,
+      showSelectionActions: true,
+      showCanvasUtilityGroup: true,
+    })
+
+    expect(
+      resolveContextRailSections({
+        tool: 'light-brush',
+        textEditingOpen: false,
+        hasSelection: false,
+        canPasteSelection: false,
+        hasPanControls: true,
+        hasEffectsPanel: true,
+        propertiesOpen: true,
+        propertiesCollapsed: false,
+      }),
+    ).toMatchObject({
+      showLightingActions: true,
+      showCanvasUtilityGroup: true,
+    })
+  })
+
+  it('restores tool variants when PropertiesPanel is closed or collapsed', () => {
+    expect(
+      resolveContextRailSections({
+        tool: 'brush',
+        textEditingOpen: false,
+        hasSelection: false,
+        canPasteSelection: false,
+        hasPanControls: true,
+        hasEffectsPanel: true,
+        propertiesOpen: false,
+        propertiesCollapsed: false,
+      }).showBrushVariants,
+    ).toBe(true)
+
+    expect(
+      resolveContextRailSections({
+        tool: 'rect',
+        textEditingOpen: false,
+        hasSelection: false,
+        canPasteSelection: false,
+        hasPanControls: true,
+        hasEffectsPanel: true,
+        propertiesOpen: true,
+        propertiesCollapsed: true,
+      }).showShapeVariants,
+    ).toBe(true)
+  })
 })

@@ -21,14 +21,50 @@ test.describe('Advanced Professional Control System Workflows', () => {
 
     // PropertiesPanel is open by default on 2D desktop & toggles cleanly via F4 / rail button
     await expect(page.getByTestId('properties-panel')).toBeVisible()
-    // Verify zero duplicate brush size / opacity numeric inputs exist across the workspace
+    // Left vertical brush size & opacity sliders stay visible and synchronized with PropertiesPanel
     await expect(page.getByTestId('props-brush-size-num')).toHaveCount(1)
     await expect(page.getByTestId('props-brush-opacity-num')).toHaveCount(1)
-    await expect(page.getByTestId('brush-size-value')).toHaveCount(0)
-    await expect(page.getByTestId('brush-opacity-value')).toHaveCount(0)
+    await expect(page.getByTestId('brush-size-value')).toBeVisible()
+    await expect(page.getByTestId('brush-opacity-value')).toBeVisible()
+    await expect(page.getByTestId('brush-size')).toBeAttached()
+    await expect(page.getByTestId('brush-opacity')).toBeAttached()
 
+    // Bidirectional sync: PropertiesPanel -> LeftSliderRail
+    await page.getByTestId('props-brush-size-num').fill('6')
+    await page.getByTestId('props-brush-size-num').press('Enter')
+    await expect(page.getByTestId('brush-size-value')).toHaveText('6px')
+    await page.getByTestId('props-brush-opacity-num').fill('65')
+    await page.getByTestId('props-brush-opacity-num').press('Enter')
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('65%')
+
+    // Bidirectional sync: Brush Size Board & opacity bookmark popover -> PropertiesPanel
+    await page.getByTestId('brush-size-board-trigger').click()
+    await expect(page.getByTestId('brush-size-board')).toBeVisible()
+    await page.getByTestId('size-board-4').click()
+    await expect(page.getByTestId('brush-size-board')).toHaveCount(0)
+    await expect(page.getByTestId('brush-size-value')).toHaveText('4px')
+    await expect(page.getByTestId('props-brush-size-num')).toHaveValue('4')
+
+    await page.getByTestId('brush-opacity-value').click()
+    await expect(page.getByTestId('bookmark-popover-opacity')).toBeVisible()
+    await page.getByTestId('bookmark-num-opacity').fill('80')
+    await page.getByTestId('bookmark-num-opacity').press('Enter')
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('80%')
+    await expect(page.getByTestId('props-brush-opacity-num')).toHaveValue('80')
+    await page.keyboard.press('Escape')
+
+    // Restore defaults before remaining checks
+    await page.getByTestId('props-brush-size-num').fill('1')
+    await page.getByTestId('props-brush-size-num').press('Enter')
+    await page.getByTestId('props-brush-opacity-num').fill('100')
+    await page.getByTestId('props-brush-opacity-num').press('Enter')
+    await page.getByTestId('props-brush-opacity-num').blur()
+
+    // Closing PropertiesPanel leaves left vertical sliders visible and usable
     await page.keyboard.press('F4')
     await expect(page.getByTestId('properties-panel')).toHaveCount(0)
+    await expect(page.getByTestId('brush-size-value')).toBeVisible()
+    await expect(page.getByTestId('brush-opacity-value')).toBeVisible()
     await page.keyboard.press('F4')
     await expect(page.getByTestId('properties-panel')).toBeVisible()
     await page.getByTestId('rail-toggle-properties').click()

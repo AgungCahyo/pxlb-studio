@@ -3658,6 +3658,7 @@ export default function App() {
     onZoomToPercent: (pct: number) => applyAnchoredZoomPreset(clampZoom(pct / 100)),
     onResetCanvasRotation: resetCanvasRotation,
     propertiesOpen: ws.propertiesOpen,
+    propertiesCollapsed: ws.propertiesCollapsed,
     onTogglePropertiesPanel: () => {
       if (workspaceMode.isMobileWorkspace) {
         handleChangeMobileActiveTab(mobileActiveTab === 'tools' ? null : 'tools')
@@ -4426,13 +4427,63 @@ export default function App() {
           <LeftSliderRail
             tool={ws.tool}
             toolRef={ws.toolRef}
+            brushSize={ws.brushSize}
+            brushOpacity={ws.brushOpacity}
             prefs={ws.prefs}
             history={history}
             historyContext={activeHistoryContext}
+            bookmarkPopover={ws.bookmarkPopover}
+            sizeBoardOpen={ws.sizeBoardOpen}
             sliderQuickRef={ws.sliderQuickRef}
             shapeDragActive={ws.shapeDragActive}
             shapeModifier={ws.shapeModifier}
             onSetShapeModifier={ws.setShapeModifier}
+            onChangeBrushSize={ws.setBrushSize}
+            onChangeBrushOpacity={ws.setBrushOpacity}
+            onToggleBookmarkPopover={(kind) => {
+              ws.setSizeBoardOpen(false)
+              ws.setBookmarkPopover((prev) => (prev === kind ? null : kind))
+            }}
+            onCloseBookmarkPopover={() => ws.setBookmarkPopover(null)}
+            onAddSizeBookmark={(value) =>
+              ws.setPrefs((prev) => ({
+                ...prev,
+                sizeBookmarks: Array.from(new Set([...prev.sizeBookmarks, value])).sort((a, b) => a - b),
+              }))
+            }
+            onRemoveSizeBookmark={(value) =>
+              ws.setPrefs((prev) => ({
+                ...prev,
+                sizeBookmarks: prev.sizeBookmarks.filter((v) => v !== value),
+              }))
+            }
+            onToggleSizeBookmark={(value) =>
+              ws.setPrefs((prev) => ({
+                ...prev,
+                sizeBookmarks: prev.sizeBookmarks.includes(value)
+                  ? prev.sizeBookmarks.filter((v) => v !== value)
+                  : [...prev.sizeBookmarks, value].sort((a, b) => a - b),
+              }))
+            }
+            onAddOpacityBookmark={(value) =>
+              ws.setPrefs((prev) => ({
+                ...prev,
+                opacityBookmarks: Array.from(new Set([...prev.opacityBookmarks, value])).sort(
+                  (a, b) => a - b,
+                ),
+              }))
+            }
+            onRemoveOpacityBookmark={(value) =>
+              ws.setPrefs((prev) => ({
+                ...prev,
+                opacityBookmarks: prev.opacityBookmarks.filter((v) => v !== value),
+              }))
+            }
+            onToggleSizeBoard={() => {
+              ws.setBookmarkPopover(null)
+              ws.setSizeBoardOpen((prev) => !prev)
+            }}
+            onCloseSizeBoard={() => ws.setSizeBoardOpen(false)}
             onSelectTool={ws.selectTool}
             onRestoreQuickTool={(prevTool, silent) => {
               ws.setTool(prevTool)
